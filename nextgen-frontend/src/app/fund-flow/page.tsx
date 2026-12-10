@@ -74,8 +74,8 @@ function FundFlowContent() {
             style={{
               padding: '4px 8px',
               fontSize: 11,
-              background: accountId === '' ? 'rgba(77,142,255,0.15)' : undefined,
-              borderColor: accountId === '' ? 'rgba(77,142,255,0.3)' : undefined,
+              background: accountId === '' ? 'var(--parchment)' : undefined,
+              borderColor: accountId === '' ? 'var(--border-hover)' : undefined,
               color: accountId === '' ? 'var(--accent-blue)' : undefined,
             }}
             onClick={() => { setAccountId(''); setInputVal('') }}
@@ -90,8 +90,8 @@ function FundFlowContent() {
                 padding: '4px 8px',
                 fontSize: 11,
                 fontFamily: 'JetBrains Mono, monospace',
-                background: accountId === id ? 'rgba(77,142,255,0.15)' : undefined,
-                borderColor: accountId === id ? 'rgba(77,142,255,0.3)' : undefined,
+                background: accountId === id ? 'var(--parchment)' : undefined,
+                borderColor: accountId === id ? 'var(--border-hover)' : undefined,
                 color: accountId === id ? 'var(--accent-blue)' : undefined,
               }}
               onClick={() => setAccountId(id)}

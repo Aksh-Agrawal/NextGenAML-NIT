@@ -14,10 +14,13 @@ class SarvamClient:
     TTS_URL = "https://api.sarvam.ai/text-to-speech"
     STT_URL = "https://api.sarvam.ai/speech-to-text"
 
-    def __init__(self, api_key: str, tts_model: str, stt_model: str):
-        self.api_key = api_key
+    def __init__(self, api_key: str, tts_model: str, stt_model: str, tts_speaker: str = ""):
+        self.api_key = api_key.strip()
         self.tts_model = tts_model
-        self.stt_model = stt_model
+        self.stt_model = "saaras:v4" if stt_model in {"", "saaras:v2"} else stt_model
+        self.tts_speaker = tts_speaker or (
+            "simran_en_customer" if tts_model == "bulbul:v4-flash" else "simran"
+        )
 
     @property
     def configured(self) -> bool:
@@ -46,9 +49,12 @@ class SarvamClient:
         if not self.configured:
             raise RuntimeError("SARVAM_API_KEY is not configured")
         payload: dict[str, Any] = {
-            "inputs": [text],
-            "target_language_code": language_code,
+            "text": text,
+            "language_code": language_code,
             "model": self.tts_model,
+            "speaker": self.tts_speaker,
+            "enable_preprocessing": True,
+            "output_audio_codec": "wav",
         }
         async with httpx.AsyncClient(timeout=30) as client:
             response = await client.post(
@@ -58,17 +64,23 @@ class SarvamClient:
             )
             response.raise_for_status()
         body = response.json()
-        audio = body.get("audios", [None])[0]
+        audios = body.get("audios") if isinstance(body, dict) else None
+        if not isinstance(audios, list) or not audios or not isinstance(audios[0], str):
+            raise RuntimeError("Sarvam TTS response did not contain audio")
+        audio = base64.b64decode(audios[0], validate=True)
         if not audio:
             raise RuntimeError("Sarvam TTS response did not contain audio")
-        return base64.b64decode(audio)
+        return audio
 
-    async def speech_to_text(self, audio: bytes, language_code: str = "unknown") -> str:
+    async def speech_to_text(
+        self, audio: bytes, language_code: str = "unknown", *,
+        filename: str = "speech.wav", content_type: str = "audio/wav",
+    ) -> str:
         if not self.configured:
             raise RuntimeError("SARVAM_API_KEY is not configured")
-        files = {"file": ("speech.wav", audio, "audio/wav")}
+        files = {"file": (filename, audio, content_type)}
         data = {"language_code": language_code, "model": self.stt_model}
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx.AsyncClient(timeout=15) as client:
             response = await client.post(
                 self.STT_URL,
                 headers={"api-subscription-key": self.api_key},
@@ -76,4 +88,6 @@ class SarvamClient:
                 data=data,
             )
             response.raise_for_status()
-        return str(response.json().get("transcript", "")).strip()
+        body = response.json()
+        transcript = body.get("transcript") if isinstance(body, dict) else None
+        return transcript.strip() if isinstance(transcript, str) else ""

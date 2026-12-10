@@ -34,6 +34,14 @@ def _base(sender: str, receiver: str, amount, remark="Transfer",
 
 def _money_laundering(accounts: list[str], rng: random.Random) -> Iterator[dict]:
     """Large layering chain with near-parallel movements A->B->C->D."""
+    if {"JAY", "AKSH"}.issubset(accounts):
+        # Funded demo payers allow multiple flagged attempts to queue while
+        # the first leg remains on hold.
+        recipients = [account for account in accounts if account not in {"JAY", "AKSH"}]
+        for receiver in recipients[:6]:
+            yield _base("JAY", "AKSH", rng.randint(510_000, 580_000), "Invoice", rng)
+            yield _base("AKSH", receiver, rng.randint(500_000, 560_000), "Transfer", rng)
+        return
     a, b, c, d = accounts[:4]
     for _ in range(4):
         yield _base(a, b, rng.randint(180_000, 250_000), "Invoice", rng)

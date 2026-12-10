@@ -272,10 +272,10 @@ function SARReportForm() {
                     borderRadius: 6,
                     border: "1px solid",
                     borderColor: selectedTypologies.has(t)
-                      ? "rgba(167,139,250,0.4)"
+                      ? "color-mix(in srgb, var(--accent-ochre) 40%, transparent)"
                       : "var(--border)",
                     background: selectedTypologies.has(t)
-                      ? "rgba(167,139,250,0.08)"
+                      ? "var(--ochre-tint)"
                       : "transparent",
                     transition: "all 0.15s ease",
                   }}
@@ -583,8 +583,8 @@ function SARReportForm() {
                     width: 64,
                     height: 64,
                     borderRadius: "50%",
-                    background: "rgba(167,139,250,0.1)",
-                    border: "1px solid rgba(167,139,250,0.2)",
+                    background: "var(--ochre-tint)",
+                    border: "1px solid color-mix(in srgb, var(--accent-ochre) 20%, transparent)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",

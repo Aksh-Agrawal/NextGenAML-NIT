@@ -49,6 +49,7 @@ saved_models/
 # Data Files
 
 # ==============================
+/data/uploaded_behavioral_transactions.csv
 
 
 

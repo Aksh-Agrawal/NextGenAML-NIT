@@ -67,8 +67,8 @@ start.bat
 # Terminal 1: Memgraph
 docker-compose up -d memgraph
 
-# Terminal 2: FastAPI backend
-python -m uvicorn api.main:app --host 0.0.0.0 --port 8089
+# Terminal 2: FastAPI backend for local development
+python -m uvicorn api.main:app --host 127.0.0.1 --port 8089 --reload
 
 # Terminal 3: Streamlit dashboard
 streamlit run dashboard/app.py

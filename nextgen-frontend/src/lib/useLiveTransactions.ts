@@ -6,7 +6,6 @@ import {
   API_BASE,
   type LiveEnvelope,
   type SimulatorAlert,
-  type SimulatorGraphDelta,
   type SimulatorHistoryItem,
   type SimulatorStats,
 } from "./api";
@@ -47,30 +46,37 @@ export function useLiveTransactions() {
   const [alerts, setAlerts] = useState<SimulatorAlert[]>([]);
   const [connected, setConnected] = useState(false);
   const [latestAlert, setLatestAlert] = useState<SimulatorAlert | null>(null);
-  const [delta, setDelta] = useState<SimulatorGraphDelta | null>(null);
 
   const txnsRef = useRef<SimulatorHistoryItem[]>([]);
-  const statsRef = useRef<SimulatorStats | null>(null);
   const alertsRef = useRef<SimulatorAlert[]>([]);
   const connectedRef = useRef(false);
   const wsRef = useRef<WebSocket | null>(null);
   const retriesRef = useRef(0);
   const aliveRef = useRef(true);
 
-  const pushEnvelope = (env: LiveEnvelope) => {
-    const item = toLiveTxn(env);
-    txnsRef.current = [
-      item,
-      ...txnsRef.current.filter((t) => t.transaction_id !== item.transaction_id),
-    ].slice(0, MAX_TXNS);
-    setTxns(txnsRef.current);
-
-    if (env.stats) {
-      statsRef.current = env.stats;
-      setStats(env.stats);
+  const mergeTransactions = (items: SimulatorHistoryItem[]) => {
+    const recent = new Map(txnsRef.current.map((t) => [t.transaction_id, t]));
+    let changed = false;
+    for (const item of items) {
+      const previous = recent.get(item.transaction_id);
+      if (previous && (previous.status === item.status || previous.status !== "pending_voice_confirmation")) {
+        continue;
+      }
+      recent.set(item.transaction_id, item);
+      changed = true;
     }
-    if (env.graph_delta && env.graph_delta.new_edges?.length > 0) {
-      setDelta(env.graph_delta);
+    if (!changed) return false;
+    txnsRef.current = [...recent.values()]
+      .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+      .slice(0, MAX_TXNS);
+    setTxns(txnsRef.current);
+    return true;
+  };
+
+  const pushEnvelope = (env: LiveEnvelope) => {
+    if (!mergeTransactions([toLiveTxn(env)])) return;
+    if (env.stats) {
+      setStats(env.stats);
     }
     if (env.alert) {
       alertsRef.current = [
@@ -85,7 +91,6 @@ export function useLiveTransactions() {
   const refreshStats = async () => {
     try {
       const s = await api.simulatorStats();
-      statsRef.current = s;
       setStats(s);
     } catch {
       /* backend unreachable – ignore */
@@ -95,6 +100,16 @@ export function useLiveTransactions() {
   useEffect(() => {
     aliveRef.current = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let disposed = false;
+
+    const refreshHistory = async () => {
+      try {
+        const res = await api.simulatorHistory({ limit: MAX_TXNS });
+        if (!disposed) mergeTransactions(res.items);
+      } catch {
+        /* backend unreachable - retry during polling */
+      }
+    };
 
     const connect = () => {
       if (!aliveRef.current) return;
@@ -108,9 +123,11 @@ export function useLiveTransactions() {
       wsRef.current = ws;
 
       ws.onopen = () => {
+        if (disposed) return;
         retriesRef.current = 0;
         connectedRef.current = true;
         setConnected(true);
+        void refreshHistory();
       };
       ws.onmessage = (e) => {
         try {
@@ -123,6 +140,7 @@ export function useLiveTransactions() {
         }
       };
       ws.onclose = () => {
+        if (disposed) return;
         connectedRef.current = false;
         setConnected(false);
         if (aliveRef.current) schedule();
@@ -143,22 +161,16 @@ export function useLiveTransactions() {
     };
 
     connect();
+    void refreshHistory();
 
     // Catch-up / fallback polling
     const poll = setInterval(async () => {
       await refreshStats();
-      if (!connectedRef.current && txnsRef.current.length === 0) {
-        try {
-          const res = await api.simulatorHistory({ limit: 50 });
-          txnsRef.current = res.items;
-          setTxns(res.items);
-        } catch {
-          /* ignore */
-        }
-      }
+      if (!connectedRef.current) await refreshHistory();
     }, 4_000);
 
     return () => {
+      disposed = true;
       aliveRef.current = false;
       if (timer) clearTimeout(timer);
       clearInterval(poll);
@@ -175,7 +187,7 @@ export function useLiveTransactions() {
     alerts,
     connected,
     latestAlert,
-    delta,
+    pushEnvelope,
     consumeLatestAlert,
     refreshStats,
   };

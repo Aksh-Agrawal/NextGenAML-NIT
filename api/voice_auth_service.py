@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import html
+import re
 import threading
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from typing import Any, Literal
 
 from loguru import logger
@@ -25,6 +28,7 @@ class VoiceConfirmation:
     customer_name: str
     customer_phone: str
     status: str = "pending"
+    transport: str = "browser"
     attempts: int = 0
     call_sid: str | None = None
     prompt: str = ""
@@ -35,8 +39,18 @@ class VoiceConfirmation:
     updated_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     next_retry_at: str | None = None
 
+    @property
+    def demo_voice_match(self) -> Literal["matched", "mismatch"] | None:
+        if self.transport == "browser":
+            sender = str(self.transaction["sender"]).upper()
+            if sender == "AKSH":
+                return "matched"
+            if sender == "JAY":
+                return "mismatch"
+        return None
+
     def to_dict(self) -> dict:
-        return asdict(self)
+        return {**asdict(self), "demo_voice_match": self.demo_voice_match}
 
 
 class VoiceAuthService:
@@ -46,11 +60,11 @@ class VoiceAuthService:
         self.settings = settings
         self.simulator = simulator_service
         self.sarvam = SarvamClient(
-            settings.SARVAM_API_KEY,
-            settings.SARVAM_TTS_MODEL,
-            settings.SARVAM_STT_MODEL,
+            settings.SARVAM_API_KEY, settings.SARVAM_TTS_MODEL,
+            settings.SARVAM_STT_MODEL, settings.SARVAM_TTS_SPEAKER,
         )
         self._pending: dict[str, VoiceConfirmation] = {}
+        self._results: dict[str, dict] = {}
         self._by_call_sid: dict[str, str] = {}
         self._lock = threading.Lock()
 
@@ -60,12 +74,13 @@ class VoiceAuthService:
         confirmation_id = f"VC-{uuid.uuid4().hex[:10].upper()}"
         customer_name = account.name if account else sender
         customer_phone = account.mobile if account else ""
-        prompt = self.sarvam.build_verification_prompt(
-            customer_name=customer_name,
-            amount=float(tx["amount"]),
-            receiver=str(tx["receiver"]),
-            transaction_id=str(tx["transaction_id"]),
-            risk_score=float(tx_risk["score"]),
+        receiver = self.simulator.wallet.get(str(tx["receiver"]))
+        recipient_name = receiver.name if receiver else str(tx["receiver"])
+        amount = f"{float(tx['amount']):,.2f}".rstrip("0").rstrip(".")
+        prompt = (
+            f"Hello {customer_name}. We've paused your payment of {amount} rupees to "
+            f"{recipient_name} because it was flagged for possible money laundering. "
+            "To go ahead with this payment, say confirm. To withdraw it, say cancel."
         )
         confirmation = VoiceConfirmation(
             confirmation_id=confirmation_id,
@@ -75,17 +90,19 @@ class VoiceAuthService:
             customer_name=customer_name,
             customer_phone=customer_phone,
             prompt=prompt,
-            notes="Transaction held. Awaiting AI voice confirmation.",
+            notes="Transaction held. Awaiting browser voice confirmation.",
         )
         with self._lock:
             self._pending[confirmation_id] = confirmation
-        self.initiate_call(confirmation_id)
         return confirmation
 
-    def list_pending(self) -> list[dict]:
+    def list_pending(self, *, browser_only: bool = False) -> list[dict]:
         with self._lock:
-            items = [item.to_dict() for item in self._pending.values()]
-        return sorted(items, key=lambda item: item["created_at"], reverse=True)
+            items = [
+                item.to_dict() for item in self._pending.values()
+                if not browser_only or (item.transport == "browser" and item.outcome is None)
+            ]
+        return sorted(items, key=lambda item: item["created_at"], reverse=not browser_only)
 
     def get(self, confirmation_id: str) -> dict | None:
         with self._lock:
@@ -108,6 +125,8 @@ class VoiceAuthService:
             confirmation = self._pending.get(confirmation_id)
             if not confirmation:
                 raise KeyError(confirmation_id)
+            if confirmation.transport == "browser" or confirmation.outcome is not None:
+                return confirmation.to_dict()
             confirmation.attempts += 1
             confirmation.status = "calling"
             confirmation.updated_at = datetime.now(timezone.utc).isoformat()
@@ -162,12 +181,34 @@ class VoiceAuthService:
         )
 
     def process_spoken_response(self, confirmation_id: str, *, speech: str = "", digits: str = "") -> dict:
+        if self._lookup_or_raise(confirmation_id).transport == "browser":
+            raise ValueError("This payment is awaiting browser confirmation")
         text = (speech or digits or "").strip()
         decision = self._classify_response(text, digits)
         return self.resolve(confirmation_id, decision=decision, transcript=text)
 
+    async def resolve_in_browser(self, confirmation_id: str, transcript: str) -> dict:
+        confirmation = self._lookup_or_raise(confirmation_id)
+        if confirmation.transport != "browser":
+            raise ValueError("This payment is not awaiting browser confirmation")
+        decision = self.classify_browser_response(transcript)
+        if decision == "unclear":
+            raise ValueError("Say confirm or cancel. The payment is still on hold.")
+        return await self.publish_decision(confirmation_id, decision=decision, transcript=transcript)
+
+    async def publish_decision(self, confirmation_id: str, **response) -> dict:
+        loop = asyncio.get_running_loop()
+        result, resolved_now = await loop.run_in_executor(
+            self.simulator._executor, partial(self._resolve_once, confirmation_id, **response)
+        )
+        if resolved_now:
+            await self.simulator.broadcast(result)
+        return result
+
     def register_call_status(self, confirmation_id: str, status: str) -> dict:
         confirmation = self._lookup_or_raise(confirmation_id)
+        if confirmation.transport == "browser" or confirmation.outcome is not None:
+            return confirmation.to_dict()
         normalized = status.lower().replace("-", "_")
         if normalized in {"no_answer", "busy", "failed", "canceled"}:
             with self._lock:
@@ -200,17 +241,41 @@ class VoiceAuthService:
         transcript: str = "",
         analyst_notes: str = "",
     ) -> dict:
-        confirmation = self._lookup_or_raise(confirmation_id)
-        if transcript:
-            confirmation.transcript.append({
-                "speaker": "customer",
-                "text": transcript,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-            })
+        result, _ = self._resolve_once(
+            confirmation_id, decision=decision, transcript=transcript, analyst_notes=analyst_notes,
+        )
+        return result
+
+    def _resolve_once(
+        self,
+        confirmation_id: str,
+        *,
+        decision: VoiceDecision,
+        transcript: str = "",
+        analyst_notes: str = "",
+    ) -> tuple[dict, bool]:
         if decision in {"unclear", "no_answer"}:
-            return self.register_call_status(confirmation_id, "no-answer")
+            return self.register_call_status(confirmation_id, "no-answer"), False
 
         with self._lock:
+            confirmation = self._pending.get(confirmation_id)
+            if confirmation is None:
+                raise KeyError(confirmation_id)
+            if confirmation_id in self._results:
+                return self._results[confirmation_id], False
+            if confirmation.outcome is not None:
+                raise ValueError("This payment has already been decided")
+            if (confirmation.transport == "browser" and decision == "confirmed"
+                    and self.classify_browser_response(transcript) != "confirmed"):
+                raise ValueError("Spoken confirmation is required for this payment")
+            if decision == "confirmed" and confirmation.demo_voice_match == "mismatch":
+                raise ValueError("Voice did not match. The payment is still on hold.")
+            if transcript:
+                confirmation.transcript.append({
+                    "speaker": "customer",
+                    "text": transcript,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                })
             confirmation.outcome = decision
             confirmation.status = decision
             confirmation.notes = analyst_notes or (
@@ -220,10 +285,27 @@ class VoiceAuthService:
             )
             confirmation.updated_at = datetime.now(timezone.utc).isoformat()
 
-        return self.simulator.finalize_voice_confirmation(
-            confirmation.to_dict(),
-            approved=decision == "confirmed",
-        )
+            result = self.simulator.finalize_voice_confirmation(
+                confirmation.to_dict(), approved=decision == "confirmed",
+            )
+            self._results[confirmation_id] = result
+            return result, True
+
+    @staticmethod
+    def classify_browser_response(text: str) -> Literal["confirmed", "denied", "unclear"]:
+        normalized = re.sub(r"[.,!?]", " ", text.lower())
+        normalized = " ".join(normalized.split())
+        if normalized in {
+            "confirm", "yes confirm", "yes", "yes continue this transaction", "please confirm",
+            "confirm payment", "confirm the payment", "confirm the transaction", "yes please confirm",
+        }:
+            return "confirmed"
+        if normalized in {
+            "cancel", "no", "no cancel", "decline", "please cancel", "cancel payment",
+            "cancel the payment", "cancel the transaction", "no please cancel",
+        }:
+            return "denied"
+        return "unclear"
 
     def _lookup_or_raise(self, confirmation_id: str) -> VoiceConfirmation:
         with self._lock:

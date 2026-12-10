@@ -1,20 +1,27 @@
 """Graph query endpoints – subgraph, full graph, stats."""
 
 from fastapi import APIRouter
+from api.routers.behavioral import graph_profiler
 from api.schemas import SubgraphResponse, GraphStats
 
 router = APIRouter(prefix="/graph", tags=["Graph"])
 
 
 def _enrich_nodes_with_risk_scores(nodes: list[dict]) -> list[dict]:
-    """Replace raw label_ratio risk with the composite risk engine score."""
+    """Add composite risk and behavioral context from the current graph."""
     from api.main import risk_engine
 
+    if not nodes:
+        return nodes
     scored = {s["account_id"]: s["risk_score"] for s in risk_engine.score_all()}
+    profiles = graph_profiler().get_all_profiles()
     for node in nodes:
         rid = scored.get(node["id"])
         if rid is not None:
             node["risk"] = rid
+        profile = profiles.get(node["id"])
+        if profile is not None:
+            node.update(tier=profile.tier, behavioral_score=profile.behavioral_score)
     return nodes
 
 

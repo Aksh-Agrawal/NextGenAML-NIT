@@ -166,7 +166,9 @@ export default function AlertsPage() {
               letterSpacing: "0.5px",
               background:
                 filterLevel === level
-                  ? `${level === "all" ? "rgba(77,142,255,0.15)" : `rgba(${level === "critical" ? "255,61,87" : level === "high" ? "255,181,71" : level === "medium" ? "77,142,255" : "34,197,94"},0.15)`}`
+                  ? level === "all"
+                    ? "var(--parchment)"
+                    : `var(--risk-${level}-tint)`
                   : undefined,
               color:
                 filterLevel === level
@@ -175,7 +177,7 @@ export default function AlertsPage() {
                     : level === "high"
                       ? "var(--accent-amber)"
                       : level === "medium"
-                        ? "var(--accent-blue)"
+                        ? "var(--risk-medium)"
                         : level === "low"
                           ? "var(--accent-green)"
                           : "var(--accent-blue)"
@@ -340,7 +342,7 @@ export default function AlertsPage() {
                       className={level === "critical" ? "critical-row" : ""}
                       style={{
                         background: isSelected
-                          ? "rgba(77,142,255,0.06)"
+                          ? "color-mix(in srgb, var(--accent-ink) 6%, transparent)"
                           : undefined,
                       }}
                     >
@@ -445,9 +447,9 @@ export default function AlertsPage() {
                             borderRadius: 999,
                             background:
                               alert.status === "Critical"
-                                ? "rgba(255,61,113,0.12)"
+                                ? "var(--risk-critical-tint)"
                                 : alert.status === "Flagged"
-                                  ? "rgba(255,170,0,0.12)"
+                                  ? "var(--risk-high-tint)"
                                   : "rgba(255,255,255,0.04)",
                             color:
                               alert.status === "Critical"
@@ -558,9 +560,9 @@ export default function AlertsPage() {
                       padding: "5px 10px",
                       fontSize: 12,
                       background:
-                        p === page ? "rgba(0,229,255,0.15)" : undefined,
+                        p === page ? "var(--parchment)" : undefined,
                       borderColor:
-                        p === page ? "rgba(0,229,255,0.3)" : undefined,
+                        p === page ? "var(--border-hover)" : undefined,
                       color: p === page ? "var(--accent-blue)" : undefined,
                       fontFamily: "Roboto Mono, JetBrains Mono, monospace",
                     }}

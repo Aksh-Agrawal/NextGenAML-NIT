@@ -68,7 +68,7 @@ export function VoiceAuthDashboard() {
         <div className="flex items-center gap-2">
           <PhoneCall size={14} style={{ color: "var(--accent-blue)" }} />
           <span style={{ fontSize: 13, fontWeight: 700 }}>
-            Sarvam Voice Queue
+            Voice Verification Queue
           </span>
         </div>
         <button
@@ -181,14 +181,14 @@ export function VoiceAuthDashboard() {
                     </td>
                     <td>
                       <div className="flex items-center gap-2">
-                        <button
+                        {item.transport !== "browser" && <button
                           className="btn-icon"
                           title="Retry call"
                           disabled={busyId === item.confirmation_id}
                           onClick={() => retry(item)}
                         >
                           <TimerReset size={12} />
-                        </button>
+                        </button>}
                         <button
                           className="btn-icon"
                           title="Withdraw transaction"
@@ -198,7 +198,7 @@ export function VoiceAuthDashboard() {
                         >
                           <Ban size={12} />
                         </button>
-                        <button
+                        {item.transport !== "browser" && <button
                           className="btn-icon"
                           title="Approve transaction"
                           disabled={busyId === item.confirmation_id}
@@ -206,7 +206,12 @@ export function VoiceAuthDashboard() {
                           style={{ color: "var(--accent-green)" }}
                         >
                           <Check size={12} />
-                        </button>
+                        </button>}
+                        {item.transport === "browser" && (
+                          <a href="/simulator" className="text-xs" style={{ color: "var(--accent-blue)" }}>
+                            Open browser call
+                          </a>
+                        )}
                       </div>
                     </td>
                   </tr>

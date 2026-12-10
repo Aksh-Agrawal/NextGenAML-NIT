@@ -1,9 +1,22 @@
 """Account endpoints – list, search, detail, risk scores."""
 
 from fastapi import APIRouter, Query
+from api.routers.behavioral import graph_profiler
 from api.schemas import AccountRisk
+from ml.behavioral_profiler import AccountProfile
 
 router = APIRouter(prefix="/accounts", tags=["Accounts"])
+
+
+def _account_with_behavioral_profile(account: dict, profile: AccountProfile | None) -> AccountRisk:
+    if profile is None:
+        return AccountRisk(**account)
+    return AccountRisk(
+        **account,
+        behavioral_score=profile.behavioral_score,
+        behavioral_tier=profile.tier,
+        behavioral_factors=profile.factors,
+    )
 
 
 @router.get("/", response_model=list[AccountRisk])
@@ -40,10 +53,11 @@ def list_accounts(
     # Sort by risk descending
     filtered.sort(key=lambda x: x["risk_score"], reverse=True)
 
-    total = len(filtered)
     page = filtered[offset: offset + limit]
-
-    return page
+    if not page:
+        return []
+    profiles = graph_profiler().get_all_profiles()
+    return [_account_with_behavioral_profile(account, profiles.get(account["account_id"])) for account in page]
 
 
 @router.get("/count")
@@ -64,5 +78,5 @@ def account_count():
 def get_account_detail(account_id: str):
     from api.main import risk_engine
 
-    result = risk_engine.score_account(account_id)
-    return AccountRisk(**result)
+    account = risk_engine.score_account(account_id)
+    return _account_with_behavioral_profile(account, graph_profiler().get_all_profiles().get(account_id))

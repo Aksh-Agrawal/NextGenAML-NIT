@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -13,10 +13,9 @@ import {
   WifiOff,
   Wallet,
 } from "lucide-react";
-import type { SimulatorAccount } from "@/lib/api";
-import type { VoiceConfirmation } from "@/lib/api";
+import type { SimulatorAccount, VoiceConfirmation as BrowserCall } from "@/lib/api";
 import { formatAmount } from "@/lib/utils";
-import { VoiceConfirmation as VoiceConfirmationPanel } from "@/components/simulator/VoiceConfirmation";
+import { VoiceConfirmation } from "./VoiceConfirmation";
 
 export interface PayResult {
   ok: boolean;
@@ -28,10 +27,10 @@ interface UpiPhoneProps {
   connected: boolean;
   busy?: boolean;
   lastResult?: PayResult | null;
-  voiceConfirmation?: VoiceConfirmation | null;
   onPay: (amount: number) => void | Promise<void>;
-  onVoiceDecision?: (confirmed: boolean, transcript: string) => void | Promise<void>;
-  onDismissVoice?: () => void;
+  voiceCall?: BrowserCall;
+  pendingCallCount: number;
+  onVoiceDecision: (confirmationId: string, transcript?: string) => Promise<void>;
 }
 
 export function UpiPhone({
@@ -39,12 +38,13 @@ export function UpiPhone({
   connected,
   busy,
   lastResult,
-  voiceConfirmation,
   onPay,
+  voiceCall,
+  pendingCallCount,
   onVoiceDecision,
-  onDismissVoice,
 }: UpiPhoneProps) {
   const [amount, setAmount] = useState("");
+  const paying = useRef(false);
 
   const qrValue = useMemo(
     () =>
@@ -59,15 +59,20 @@ export function UpiPhone({
   const numeric = parseFloat(amount);
 
   const submit = async () => {
-    if (!account || !numeric || numeric <= 0 || busy) return;
-    await onPay(numeric);
-    setAmount("");
+    if (!account || !numeric || numeric <= 0 || busy || paying.current) return;
+    paying.current = true;
+    try {
+      await onPay(numeric);
+      setAmount("");
+    } finally {
+      paying.current = false;
+    }
   };
 
-  return (
+  const renderPhone = (warning?: ReactNode) => (
     <div
-      className="relative mx-auto"
-      style={{ width: 292, paddingBottom: 14, perspective: 1200 }}
+      className="relative mx-auto w-full max-w-[292px]"
+      style={{ paddingBottom: 14, perspective: 1200 }}
     >
       {/* Outer bezel */}
       <div
@@ -75,9 +80,8 @@ export function UpiPhone({
           position: "relative",
           borderRadius: 44,
           padding: 10,
-          background:
-            "linear-gradient(160deg, rgba(139,92,246,0.55), rgba(0,229,255,0.28) 45%, rgba(255,61,113,0.35))",
-          boxShadow: "0 24px 60px rgba(0,0,0,0.55)",
+          background: "var(--parchment)",
+          boxShadow: "0 18px 42px #352b1d23",
         }}
       >
         {/* Screen */}
@@ -85,7 +89,7 @@ export function UpiPhone({
           style={{
             borderRadius: 34,
             overflow: "hidden",
-            background: "linear-gradient(180deg, #0b0f19 0%, #101523 100%)",
+            background: "var(--bg-elevated)",
             border: "1px solid var(--border)",
             position: "relative",
           }}
@@ -107,6 +111,7 @@ export function UpiPhone({
           {/* Status bar */}
           <div
             className="flex items-center justify-between px-6 pt-9 pb-2"
+            aria-hidden={warning ? true : undefined}
             style={{ fontSize: 10, color: "var(--text-muted)" }}
           >
             <span style={{ fontFamily: "JetBrains Mono, monospace" }}>
@@ -124,7 +129,11 @@ export function UpiPhone({
             </div>
           </div>
 
-          <div className="px-4 pt-2 pb-4 space-y-3">
+          <div
+            className="px-4 pt-2 pb-4 space-y-3"
+            aria-hidden={warning ? true : undefined}
+            style={{ visibility: warning ? "hidden" : undefined }}
+          >
             {/* App header */}
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -133,12 +142,11 @@ export function UpiPhone({
                     width: 24,
                     height: 24,
                     borderRadius: 8,
-                    background:
-                      "linear-gradient(135deg, var(--accent-purple), var(--accent-blue))",
+                    background: "var(--ochre-tint)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    color: "#fff",
+                    color: "var(--accent-ochre)",
                     fontWeight: 800,
                     fontSize: 11,
                   }}
@@ -161,8 +169,7 @@ export function UpiPhone({
               className="p-3"
               style={{
                 borderRadius: 18,
-                background:
-                  "linear-gradient(135deg, rgba(139,92,246,0.22), rgba(0,229,255,0.10))",
+                background: "var(--parchment)",
                 border: "1px solid var(--border)",
               }}
             >
@@ -178,7 +185,7 @@ export function UpiPhone({
                     justifyContent: "center",
                     fontWeight: 800,
                     fontSize: 14,
-                    color: "#0b0f19",
+                    color: "var(--bg-elevated)",
                     flexShrink: 0,
                   }}
                 >
@@ -238,7 +245,7 @@ export function UpiPhone({
                   padding: 12,
                   borderRadius: 18,
                   background: "#ffffff",
-                  boxShadow: "0 8px 24px rgba(0,0,0,0.4)",
+                  boxShadow: "0 8px 24px #352b1d18",
                 }}
               >
                 <QRCodeSVG
@@ -272,9 +279,9 @@ export function UpiPhone({
                     padding: "6px 0",
                     fontSize: 11,
                     fontFamily: "JetBrains Mono, monospace",
-                    background: numeric === v ? "rgba(0,229,255,0.16)" : undefined,
+                    background: numeric === v ? "var(--parchment)" : undefined,
                     borderColor:
-                      numeric === v ? "rgba(0,229,255,0.36)" : undefined,
+                      numeric === v ? "var(--border-hover)" : undefined,
                     color: numeric === v ? "var(--accent-blue)" : undefined,
                   }}
                 >
@@ -365,19 +372,20 @@ export function UpiPhone({
               Receive with {account?.mobile ?? "—"} UPI
             </div>
           </div>
-
-          <AnimatePresence>
-            {voiceConfirmation && onVoiceDecision && (
-              <VoiceConfirmationPanel
-                confirmation={voiceConfirmation}
-                busy={busy}
-                onDecision={onVoiceDecision}
-                onDismiss={onDismissVoice}
-              />
-            )}
-          </AnimatePresence>
+          {warning}
         </div>
       </div>
     </div>
   );
+
+  return voiceCall ? (
+    <VoiceConfirmation
+      key={voiceCall.confirmation_id}
+      confirmation={voiceCall}
+      pendingCount={pendingCallCount}
+      onResponse={(transcript) => onVoiceDecision(voiceCall.confirmation_id, transcript)}
+      onCancel={() => onVoiceDecision(voiceCall.confirmation_id)}
+      renderPhone={renderPhone}
+    />
+  ) : renderPhone();
 }

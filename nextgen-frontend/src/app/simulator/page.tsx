@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
   Activity,
@@ -12,9 +12,9 @@ import {
   ScrollText,
   UserPlus,
 } from "lucide-react";
-import { api, type SimulatorStreamState, type VoiceConfirmation } from "@/lib/api";
+import { api, type LiveEnvelope, type SimulatorStreamState, type VoiceConfirmation } from "@/lib/api";
 import { useLiveTransactions } from "@/lib/useLiveTransactions";
-import { LoadingState, ErrorCard } from "@/components/ui";
+import { LoadingState } from "@/components/ui";
 import { UpiPhone, type PayResult } from "@/components/simulator/UpiPhone";
 import { LiveStats } from "@/components/simulator/LiveStats";
 import { LiveGraph } from "@/components/simulator/LiveGraph";
@@ -23,21 +23,25 @@ import { StreamControls } from "@/components/simulator/StreamControls";
 import { PresetPicker } from "@/components/simulator/PresetPicker";
 import { HistoryTable } from "@/components/simulator/HistoryTable";
 import { AlertToast } from "@/components/simulator/AlertToast";
+import { formatAmount } from "@/lib/utils";
+
+const browserCallsKey = ["simulatorBrowserVoicePending"];
 
 export default function SimulatorPage() {
+  const queryClient = useQueryClient();
   const {
     txns,
     stats,
     connected,
     latestAlert,
-    delta,
+    pushEnvelope,
     consumeLatestAlert,
   } = useLiveTransactions();
 
-  const { data: accounts = [], isLoading: loadingAccounts } = useQuery({
+  const { data: accounts = [], isLoading: loadingAccounts, refetch: refreshAccounts } = useQuery({
     queryKey: ["simulatorAccounts"],
     queryFn: api.simulatorAccounts,
-    staleTime: 60_000,
+    refetchInterval: 2_000,
   });
 
   const { data: presetsData, isLoading: loadingPresets } = useQuery({
@@ -50,71 +54,22 @@ export default function SimulatorPage() {
   const [recipientId, setRecipientId] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [payResult, setPayResult] = useState<PayResult | null>(null);
-  const [activeVoice, setActiveVoice] = useState<VoiceConfirmation | null>(null);
   const [voiceTestId, setVoiceTestId] = useState<string>("");
   const [streamStatus, setStreamStatus] = useState<SimulatorStreamState | null>(
     null,
   );
 
-  // Live balances: seeded once from the accounts fetch, then updated locally
-  // from the transaction stream (WS push + history fallback) – no polling.
-  const [balances, setBalances] = useState<Record<string, number>>({});
-  const appliedTxns = useRef(new Set<string>());
-
-  useEffect(() => {
-    if (accounts.length > 0) {
-      setBalances((prev) => {
-        const next = { ...prev };
-        for (const a of accounts) {
-          if (next[a.account_id] === undefined) next[a.account_id] = a.balance;
-        }
-        return next;
-      });
-    }
-  }, [accounts]);
-
-  useEffect(() => {
-    for (const t of txns) {
-      const key = `${t.transaction_id}_${t.status}`;
-      if (appliedTxns.current.has(key)) continue;
-      appliedTxns.current.add(key);
-
-      // Auto-dismiss Voice Auth UI if a real call resolution comes through the stream
-      if (activeVoice && activeVoice.transaction_id === t.transaction_id) {
-        if (t.status === "success" || t.status === "failed" || t.status === "withdrawn") {
-          setActiveVoice(null);
-          setPayResult({
-            ok: t.status === "success",
-            message:
-              t.status === "success"
-                ? `Voice confirmed. ₹${t.amount.toLocaleString("en-IN")} sent to ${t.receiver}`
-                : t.failure_reason || "Transaction withdrawn after voice check",
-          });
-        }
-      }
-
-      if (t.status !== "success") continue;
-      setBalances((prev) => {
-        const next = { ...prev };
-        if (next[t.sender] !== undefined) {
-          next[t.sender] = Math.round((next[t.sender] - t.amount) * 100) / 100;
-        }
-        if (next[t.receiver] !== undefined) {
-          next[t.receiver] = Math.round((next[t.receiver] + t.amount) * 100) / 100;
-        }
-        return next;
-      });
-    }
-  }, [txns, activeVoice]);
-
-  const displayAccounts = useMemo(
-    () =>
-      accounts.map((a) => ({
-        ...a,
-        balance: balances[a.account_id] ?? a.balance,
-      })),
-    [accounts, balances],
-  );
+  const { data: pendingCalls = [], refetch: refreshCalls } = useQuery({
+    queryKey: browserCallsKey,
+    queryFn: api.browserVoicePending,
+    refetchInterval: 2_000,
+  });
+  const pendingInPhone = useMemo(() => {
+    const finishedCalls = new Set(
+      txns.filter((tx) => tx.status !== "pending_voice_confirmation").map((tx) => tx.confirmation_id),
+    );
+    return pendingCalls.filter((call) => !finishedCalls.has(call.confirmation_id));
+  }, [pendingCalls, txns]);
 
   useEffect(() => {
     if (accounts.length > 0) {
@@ -138,13 +93,31 @@ export default function SimulatorPage() {
   }, [stats?.stream]);
 
   const selected = useMemo(
-    () => displayAccounts.find((a) => a.account_id === selectedId) ?? null,
-    [displayAccounts, selectedId],
+    () => accounts.find((a) => a.account_id === selectedId) ?? null,
+    [accounts, selectedId],
   );
-  const recipients = displayAccounts.filter((a) => a.account_id !== selectedId);
+  const recipients = accounts.filter((a) => a.account_id !== selectedId);
+
+  const showPaymentResult = async (env: LiveEnvelope) => {
+    pushEnvelope(env);
+    const tx = env.transaction;
+    if (tx.status === "pending_voice_confirmation") {
+      setPayResult(null);
+      await refreshCalls();
+      return;
+    }
+    const settled = tx.status === "success";
+    setPayResult({
+      ok: settled,
+      message: settled
+        ? `${formatAmount(tx.amount)} sent to ${tx.receiver}`
+        : tx.failure_reason || "Payment failed",
+    });
+    if (settled) await refreshAccounts();
+  };
 
   const handlePay = async (amount: number) => {
-    if (!selected || !recipientId) return;
+    if (!selected || !recipientId || busy) return;
     setBusy(true);
     setPayResult(null);
     try {
@@ -155,90 +128,50 @@ export default function SimulatorPage() {
         remark: "Phone pay",
         channel: "UPI",
       });
-      if (env.transaction.status === "pending_voice_confirmation" && env.transaction.confirmation_id) {
-        const confirmation = await api.voiceConfirmation(env.transaction.confirmation_id);
-        setActiveVoice(confirmation);
-        setPayResult({
-          ok: false,
-          message: `Verification call required for ₹${amount.toLocaleString("en-IN")}`,
-        });
-        return;
-      }
-      const ok = env.transaction.status === "success";
-      setPayResult({
-        ok,
-        message: ok
-          ? `₹${amount.toLocaleString("en-IN")} sent to ${recipientId}`
-          : env.transaction.failure_reason || "Payment failed",
-      });
-    } catch (e) {
-      setPayResult({ ok: false, message: `Payment error: ${String(e)}` });
+      await showPaymentResult(env);
+    } catch (error) {
+      setPayResult({ ok: false, message: `Payment error: ${String(error)}` });
     } finally {
       setBusy(false);
     }
   };
 
-
-  const handleVoiceDecision = async (confirmed: boolean, transcript: string) => {
-    if (!activeVoice) return;
-    setBusy(true);
+  const handleVoiceDecision = async (id: string, transcript?: string) => {
     try {
-      const env = await api.voiceConfirm(activeVoice.confirmation_id, confirmed, transcript);
-      const ok = env.transaction.status === "success";
-      setPayResult({
-        ok,
-        message: ok
-          ? `Voice confirmed. ₹${env.transaction.amount.toLocaleString("en-IN")} sent to ${env.transaction.receiver}`
-          : env.transaction.failure_reason || "Transaction withdrawn after voice check",
-      });
-      if (ok) {
-        appliedTxns.current.add(`${env.transaction.transaction_id}_${env.transaction.status}`);
-        setBalances((prev) => {
-          const next = { ...prev };
-          if (next[env.transaction.sender] !== undefined) {
-            next[env.transaction.sender] =
-              Math.round((next[env.transaction.sender] - env.transaction.amount) * 100) / 100;
-          }
-          if (next[env.transaction.receiver] !== undefined) {
-            next[env.transaction.receiver] =
-              Math.round((next[env.transaction.receiver] + env.transaction.amount) * 100) / 100;
-          }
-          return next;
-        });
+      const env = transcript
+        ? await api.browserVoiceRespond(id, transcript)
+        : await api.voiceConfirm(id, false);
+      await queryClient.cancelQueries({ queryKey: browserCallsKey });
+      queryClient.setQueryData<VoiceConfirmation[]>(browserCallsKey, (calls) =>
+        calls?.filter((call) => call.confirmation_id !== id),
+      );
+      await showPaymentResult(env);
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("API error 422:")) {
+        throw new Error("Say confirm or cancel. The payment is still on hold.");
       }
-      setActiveVoice(null);
-    } catch (e) {
-      setPayResult({ ok: false, message: `Voice verification error: ${String(e)}` });
-    } finally {
-      setBusy(false);
+      throw new Error("Couldn't verify the payment. Try again.");
     }
   };
 
+  const voiceTestAccounts = accounts.filter((a) => a.risk_score >= 70);
+  const voiceTestSender = voiceTestId || voiceTestAccounts[0]?.account_id;
   const handleVoiceTest = async () => {
-    const senderId = voiceTestId || (accounts.length > 0 ? accounts[0].account_id : "");
-    if (!senderId) return;
-    const testRecipient = accounts.find((a) => a.account_id !== senderId)?.account_id;
-    if (!testRecipient) return;
+    const testRecipient = accounts.find((a) => a.account_id !== voiceTestSender)?.account_id;
+    if (!voiceTestSender || !testRecipient) return;
     setBusy(true);
     setPayResult(null);
     try {
       const env = await api.simulatorPay({
-        sender: senderId,
+        sender: voiceTestSender,
         receiver: testRecipient,
-        amount: 95001,
+        amount: 550_001,
         remark: "Voice Test Trigger",
         channel: "UPI",
       });
-      if (env.transaction.status === "pending_voice_confirmation" && env.transaction.confirmation_id) {
-        const confirmation = await api.voiceConfirmation(env.transaction.confirmation_id);
-        setActiveVoice(confirmation);
-        setPayResult({
-          ok: false,
-          message: `Verification call required for ₹95,001`,
-        });
-      }
-    } catch (e) {
-      setPayResult({ ok: false, message: `Payment error: ${String(e)}` });
+      await showPaymentResult(env);
+    } catch (error) {
+      setPayResult({ ok: false, message: `Payment error: ${String(error)}` });
     } finally {
       setBusy(false);
     }
@@ -247,9 +180,9 @@ export default function SimulatorPage() {
   const handlePresetRun = async (preset: string) => {
     setBusy(true);
     try {
-      await api.simulatorSimulate({ preset });
-    } catch {
-      /* ignore – stream / toast will reflect failures */
+      await showPaymentResult(await api.simulatorSimulate({ preset }));
+    } catch (error) {
+      setPayResult({ ok: false, message: `Simulation error: ${String(error)}` });
     } finally {
       setBusy(false);
     }
@@ -311,9 +244,11 @@ export default function SimulatorPage() {
       {/* Live stats */}
       <LiveStats stats={stats} />
 
-      <div className="grid grid-cols-3 gap-4">
+      <div className={`grid gap-4 ${pendingInPhone.length
+        ? "lg:grid-cols-[minmax(36rem,3fr)_minmax(0,2fr)]"
+        : "lg:grid-cols-[minmax(20.5rem,1fr)_minmax(0,2fr)]"}`}>
         {/* Left column – phone + stream */}
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <motion.div
             className="card p-4"
             initial={{ opacity: 0, y: 16 }}
@@ -346,8 +281,8 @@ export default function SimulatorPage() {
                 value={selectedId}
                 onChange={(e) => setSelectedId(e.target.value)}
               >
-                {displayAccounts.length === 0 && <option value="">No accounts</option>}
-                {displayAccounts.map((a) => (
+                {accounts.length === 0 && <option value="">No accounts</option>}
+                {accounts.map((a) => (
                   <option key={a.account_id} value={a.account_id}>
                     {a.name} (ID: {a.account_id})
                   </option>
@@ -389,10 +324,10 @@ export default function SimulatorPage() {
               connected={connected}
               busy={busy}
               lastResult={payResult}
-              voiceConfirmation={activeVoice}
               onPay={handlePay}
+              voiceCall={pendingInPhone[0]}
+              pendingCallCount={pendingInPhone.length}
               onVoiceDecision={handleVoiceDecision}
-              onDismissVoice={() => setActiveVoice(null)}
             />
           </motion.div>
 
@@ -419,7 +354,7 @@ export default function SimulatorPage() {
         </div>
 
         {/* Right column – graph + timeline */}
-        <div className="col-span-2 space-y-4">
+        <div className="min-w-0 space-y-4">
           <motion.div
             className="card"
             initial={{ opacity: 0, y: 16 }}
@@ -443,7 +378,7 @@ export default function SimulatorPage() {
                 grows with every payment
               </span>
             </div>
-            <LiveGraph accounts={displayAccounts} txns={txns} delta={delta} height={360} />
+            <LiveGraph accounts={accounts} txns={txns} height={360} />
           </motion.div>
 
           <motion.div
@@ -523,17 +458,17 @@ export default function SimulatorPage() {
               marginLeft: "auto",
             }}
           >
-            force a high-value transaction to test voice auth
+            test the browser call with a high-value payment
           </span>
         </div>
         <div className="flex items-center gap-4">
           <select
             className="select-dark"
             style={{ width: "200px" }}
-            value={voiceTestId || (accounts.length > 0 ? accounts[0].account_id : "")}
+            value={voiceTestSender ?? ""}
             onChange={(e) => setVoiceTestId(e.target.value)}
           >
-            {displayAccounts.map((a) => (
+            {voiceTestAccounts.map((a) => (
               <option key={a.account_id} value={a.account_id}>
                 {a.name} (ID: {a.account_id})
               </option>
@@ -542,7 +477,7 @@ export default function SimulatorPage() {
           <button
             className="btn-primary"
             onClick={handleVoiceTest}
-            disabled={busy}
+            disabled={busy || !voiceTestSender}
           >
             Trigger Call
           </button>

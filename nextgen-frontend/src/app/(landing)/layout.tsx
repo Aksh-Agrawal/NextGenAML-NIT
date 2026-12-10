@@ -1,30 +1,4 @@
 import type { Metadata } from "next";
-import localFont from "next/font/local";
-import "../globals.css";
-
-const inter = localFont({
-  src: "../fonts/GeistVF.woff",
-  variable: "--font-inter",
-  display: "swap",
-});
-
-const jetbrainsMono = localFont({
-  src: "../fonts/GeistMonoVF.woff",
-  variable: "--font-jetbrains",
-  display: "swap",
-});
-
-const plusJakartaSans = localFont({
-  src: "../fonts/GeistVF.woff",
-  variable: "--font-heading",
-  display: "swap",
-});
-
-const robotoMono = localFont({
-  src: "../fonts/GeistMonoVF.woff",
-  variable: "--font-mono",
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   title: "NextGenAML — Graph Neural Network AML Intelligence | X-Bank of India",
@@ -58,24 +32,5 @@ export default function LandingLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return (
-    <html
-      lang="en"
-      style={{ scrollBehavior: "smooth" }}
-      className={`${inter.variable} ${jetbrainsMono.variable} ${plusJakartaSans.variable} ${robotoMono.variable}`}
-    >
-      <body
-        style={{
-          background: "var(--bg-base)",
-          color: "var(--text-primary)",
-          fontFamily: "var(--font-inter), system-ui, sans-serif",
-          overflowX: "hidden",
-          margin: 0,
-          padding: 0,
-        }}
-      >
-        {children}
-      </body>
-    </html>
-  );
+  return children;
 }

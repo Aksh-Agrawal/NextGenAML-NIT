@@ -42,6 +42,8 @@ export interface GraphNode {
   label: string;
   type: string;
   risk: number;
+  tier?: BehavioralTier | null;
+  behavioral_score?: number | null;
 }
 
 export interface GraphEdge {
@@ -291,6 +293,8 @@ export interface VoiceConfirmation {
   customer_name: string;
   customer_phone: string;
   status: string;
+  transport?: "browser";
+  demo_voice_match?: "matched" | "mismatch" | null;
   attempts: number;
   call_sid?: string | null;
   prompt: string;
@@ -308,6 +312,11 @@ export interface VoiceStats {
   confirmed: number;
   denied: number;
   no_answer: number;
+}
+
+export interface BrowserVoiceTranscript {
+  transcript: string;
+  decision: "confirmed" | "denied" | "unclear";
 }
 
 export interface SimulatorPresetInfo {
@@ -340,12 +349,90 @@ async function fetchAPI<T>(path: string, options?: RequestInit): Promise<T> {
   return response.json();
 }
 
+async function fetchBehavioral<T>(path: string, responseField?: string, options?: RequestInit): Promise<T> {
+  const missingApi = `The backend at ${API_BASE} is missing the Behavioral API. Restart it from the current NextGenAML checkout, then retry.`;
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}/behavioral${path}`, options);
+  } catch {
+    throw new Error(`Could not reach the NextGenAML API at ${API_BASE}. Check that the backend is running, then retry.`);
+  }
+  if ((response.ok && response.headers.get("content-type")?.includes("text/html"))
+    || response.status === 405
+    || (response.status === 404 && !path.startsWith("/profile/"))) {
+    throw new Error(missingApi);
+  }
+
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(typeof data?.detail === "string" ? data.detail : `Behavioral API request failed (HTTP ${response.status}).`);
+  }
+  const valid = responseField === undefined
+    ? Array.isArray(data)
+    : data !== null && typeof data === "object" && responseField in data;
+  if (!valid) throw new Error(missingApi);
+  return data;
+}
+
 export interface UploadStatusResponse {
   loaded: boolean;
   rows: number;
   accounts: number;
   edges: number;
   columns?: string[];
+}
+
+export type BehavioralTier = "Trusted" | "Watch" | "Elevated" | "High-Risk";
+
+export interface BehavioralDataset {
+  loaded: boolean;
+  filename: string;
+  rows: number;
+  accounts: number;
+}
+
+export interface BehavioralStats {
+  total_profiles: number;
+  avg_score: number;
+  trusted: number;
+  watch: number;
+  elevated: number;
+  high_risk: number;
+}
+
+export interface BehavioralProfile {
+  account_id: string;
+  behavioral_score: number;
+  tier: BehavioralTier;
+  latest_amount: number;
+  currency: string;
+  volume_baseline: number;
+  latest_interval_hours: number | null;
+  avg_interval_hours: number | null;
+  cross_bank_ratio: number | null;
+  primary_format: string;
+  is_laundering_flagged: boolean | null;
+  total_transactions: number;
+}
+
+interface BehavioralTransaction {
+  timestamp: string;
+  amount: number;
+  currency: string;
+  volume_baseline: number;
+  payment_format: string;
+  composite_score: number;
+  tier: BehavioralTier;
+}
+
+interface BehavioralProfileDetail extends BehavioralProfile {
+  factors: {
+    volume: { score: number; current: number; baseline: number; z_score: number };
+    frequency: { score: number; current_interval_hours: number | null; baseline_hours: number | null };
+    basis: { score: number | null; latest_is_cross_bank: boolean | null };
+  };
+  full_timeline: BehavioralTransaction[];
+  recent_transactions: BehavioralTransaction[];
 }
 
 export interface UploadCsvResponse {
@@ -367,6 +454,29 @@ export const api = {
   health: () => fetchAPI<HealthResponse>("/health"),
 
   uploadStatus: () => fetchAPI<UploadStatusResponse>("/upload/status"),
+
+  behavioralStatus: () => fetchBehavioral<BehavioralDataset>("/status", "loaded"),
+
+  behavioralStats: () => fetchBehavioral<BehavioralStats>("/stats", "total_profiles"),
+
+  behavioralProfiles: ({ tier, search, limit, minScore, offset }: {
+    tier: string; search?: string; limit: number; minScore?: number; offset?: number;
+  }) => {
+    const params = new URLSearchParams({ tier, limit: String(limit) });
+    if (search) params.set("search", search);
+    if (minScore !== undefined) params.set("min_score", String(minScore));
+    if (offset !== undefined) params.set("offset", String(offset));
+    return fetchBehavioral<BehavioralProfile[]>(`/profiles?${params}`);
+  },
+
+  behavioralProfile: (accountId: string) =>
+    fetchBehavioral<BehavioralProfileDetail>(`/profile/${encodeURIComponent(accountId)}`, "full_timeline"),
+
+  uploadBehavioralCsv: (file: File) => {
+    const body = new FormData();
+    body.append("file", file);
+    return fetchBehavioral<BehavioralDataset>("/upload_csv", "loaded", { method: "POST", body });
+  },
 
   uploadTransactions: async (
     file: File,
@@ -571,6 +681,44 @@ export const api = {
 
   // ── Voice authentication ────────────────────────────
   voicePending: () => fetchAPI<VoiceConfirmation[]>("/voice/pending"),
+
+  browserVoicePending: () => fetchAPI<VoiceConfirmation[]>("/voice/pending?browser_only=true"),
+
+  browserVoiceAudio: async (confirmationId: string, signal: AbortSignal) => {
+    const response = await fetch(
+      `${API_BASE}/voice/pending/${encodeURIComponent(confirmationId)}/audio`,
+      { signal },
+    );
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      throw new Error(error?.detail || "Couldn't load the Sarvam warning audio.");
+    }
+    return response.blob();
+  },
+
+  browserVoiceTranscribe: async (confirmationId: string, recording: Blob, signal: AbortSignal): Promise<BrowserVoiceTranscript> => {
+    const body = new FormData();
+    body.append("audio", recording);
+    const response = await fetch(`${API_BASE}/voice/pending/${encodeURIComponent(confirmationId)}/transcribe`, {
+      method: "POST",
+      body,
+      signal,
+    }).catch((error: unknown) => {
+      if (signal.aborted) throw error;
+      throw new Error("Microphone audio was recorded. Couldn't reach the transcription server.");
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      throw new Error(typeof error?.detail === "string" ? error.detail : "Couldn't transcribe your response.");
+    }
+    return response.json();
+  },
+
+  browserVoiceRespond: (confirmationId: string, speech: string) =>
+    fetchAPI<LiveEnvelope>(`/voice/respond/${encodeURIComponent(confirmationId)}`, {
+      method: "POST",
+      body: JSON.stringify({ speech }),
+    }),
 
   voiceStats: () => fetchAPI<VoiceStats>("/voice/stats"),
 

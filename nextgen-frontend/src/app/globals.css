@@ -118,20 +118,20 @@ h4 {
 @keyframes ring-pulse-purple {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(167, 139, 250, 0.5);
+    box-shadow: 0 0 0 0 var(--ring-pulse-secondary, rgba(167, 139, 250, 0.5));
   }
   50% {
-    box-shadow: 0 0 0 10px rgba(167, 139, 250, 0);
+    box-shadow: 0 0 0 10px transparent;
   }
 }
 
 @keyframes ring-pulse-blue {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(77, 142, 255, 0.4);
+    box-shadow: 0 0 0 0 var(--ring-pulse-primary, rgba(77, 142, 255, 0.4));
   }
   50% {
-    box-shadow: 0 0 0 8px rgba(77, 142, 255, 0);
+    box-shadow: 0 0 0 8px transparent;
   }
 }
 
@@ -868,7 +868,7 @@ svg.graph-canvas .edge-path {
   from {
     opacity: 0;
     transform: translateY(-10px);
-    background: rgba(0, 229, 255, 0.12);
+    background: var(--parchment, rgba(0, 229, 255, 0.12));
   }
   to {
     opacity: 1;
@@ -893,8 +893,8 @@ svg.graph-canvas .edge-path {
 
 /* ─── Network Graph (GCN-style) ────────────────────── */
 @keyframes network-glow-pulse {
-  0%, 100% { filter: drop-shadow(0 0 4px rgba(239, 68, 68, 0.6)); }
-  50%      { filter: drop-shadow(0 0 10px rgba(239, 68, 68, 0.9)); }
+  0%, 100% { filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent-red) 60%, transparent)); }
+  50%      { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--accent-red) 90%, transparent)); }
 }
 
 .network-node-high-risk {

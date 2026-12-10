@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import { initializeTheme } from "@/lib/theme";
 import "./globals.css";
+import "./workspace-design.css";
 
 const inter = localFont({
   src: "./fonts/GeistVF.woff",
@@ -48,9 +50,13 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      suppressHydrationWarning
       className={`${inter.variable} ${jetbrainsMono.variable} ${plusJakartaSans.variable} ${robotoMono.variable}`}
       style={{ scrollBehavior: "smooth" }}
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: initializeTheme }} />
+      </head>
       <body
         style={{
           background: "var(--bg-base)",

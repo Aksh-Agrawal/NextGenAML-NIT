@@ -20,8 +20,8 @@ SEED_ACCOUNTS_DATA = [
     ("RIYA", "Riya", "9876543215", "riya@demo", 33_000, 0.10),
     ("VIKAS", "Vikas", "9876543216", "vikas@demo", 210_000, 0.30),
     ("SONIA", "Sonia", "9876543217", "sonia@demo", 56_750, 0.15),
-    ("JAY", "Jay", "+917647988651", "jay@demo", 110_000_000_000, 78),
-    ("AKSH", "Aksh", "+917647988651", "aksh@demo", 150_000_000, 76),
+    ("JAY", "Jay", "+917647988651", "jay@demo", 110_000_000_000, 0.78),
+    ("AKSH", "Aksh", "+917647988651", "aksh@demo", 150_000_000, 0.76),
     ("PRATYUSH", "Pratyush", "+919876543220", "pratyush@demo", 95_000, 0.14),
 ]
 

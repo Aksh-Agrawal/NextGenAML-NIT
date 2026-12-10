@@ -271,7 +271,7 @@ export default function PatternsPage() {
             <div style={{ height: 240 }}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={structuringData} layout="vertical" margin={{ left: 20, right: 30 }}>
-                  <CartesianGrid strokeDasharray="2 4" stroke="rgba(255,255,255,0.06)" />
+                  <CartesianGrid strokeDasharray="2 4" stroke="var(--border)" />
                   <XAxis type="number" tick={{ fill: 'var(--text-muted)', fontSize: 10 }} />
                   <YAxis type="category" dataKey="id" width={60} tick={{ fill: 'var(--text-muted)', fontSize: 10, fontFamily: 'JetBrains Mono' }} />
                   <Tooltip
@@ -353,7 +353,7 @@ export default function PatternsPage() {
             <div style={{ height: 260 }}>
               <ResponsiveContainer width="100%" height="100%">
                 <ScatterChart margin={{ top: 10, bottom: 10 }}>
-                  <CartesianGrid strokeDasharray="2 4" stroke="rgba(255,255,255,0.06)" />
+                  <CartesianGrid strokeDasharray="2 4" stroke="var(--border)" />
                   <XAxis
                     dataKey="x"
                     name="Dormant Days"

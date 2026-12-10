@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import * as d3 from "d3";
-import type { SimulatorAccount, SimulatorGraphDelta } from "@/lib/api";
+import type { RiskLevel, SimulatorAccount, SimulatorHistoryItem } from "@/lib/api";
+import { formatAmount } from "@/lib/utils";
 
 interface LiveGraphProps {
   accounts: SimulatorAccount[];
-  txns?: import("@/lib/api").SimulatorHistoryItem[];
-  delta: SimulatorGraphDelta | null;
+  txns: SimulatorHistoryItem[];
   height?: number;
 }
 
@@ -24,10 +24,7 @@ interface LinkDatum {
   key: string;
   source: string | NodeDatum;
   target: string | NodeDatum;
-  value: number;
-  tx_count: number;
-  is_suspicious: boolean;
-  risk: number;
+  transaction: SimulatorHistoryItem;
 }
 
 interface GraphState {
@@ -35,10 +32,9 @@ interface GraphState {
   links: LinkDatum[];
   nodeMap: Map<string, NodeDatum>;
   linkMap: Map<string, LinkDatum>;
-  edgeElMap: Map<string, SVGLineElement>;
-  nodeSel: d3.Selection<SVGGElement, NodeDatum, any, any> | null;
-  edgeSel: d3.Selection<SVGLineElement, LinkDatum, any, any> | null;
-  container: d3.Selection<SVGGElement, any, any, any>;
+  nodeSel: d3.Selection<SVGGElement, NodeDatum, SVGGElement, unknown> | null;
+  edgeSel: d3.Selection<SVGLineElement, LinkDatum, SVGGElement, unknown> | null;
+  container: d3.Selection<SVGGElement, unknown, null, undefined>;
   sim: d3.Simulation<NodeDatum, LinkDatum>;
   W: number;
   H: number;
@@ -49,15 +45,21 @@ function riskColor(risk: number) {
     ? "var(--accent-red)"
     : risk >= 50
       ? "var(--accent-amber)"
-      : "rgba(0,229,255,0.85)";
+      : "var(--graph-neutral)";
 }
 
-export function LiveGraph({ accounts, txns, delta, height = 320 }: LiveGraphProps) {
+const transferColors: Record<RiskLevel, string> = {
+  low: "var(--graph-neutral)",
+  medium: "var(--accent-amber)",
+  high: "var(--accent-red)",
+  critical: "color-mix(in srgb, var(--accent-red) 78%, var(--text-primary))",
+};
+
+export function LiveGraph({ accounts, txns, height = 320 }: LiveGraphProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const stateRef = useRef<GraphState | null>(null);
-  const simRef = useRef<d3.Simulation<NodeDatum, LinkDatum> | null>(null);
-  const deltaRef = useRef(delta);
   const [counts, setCounts] = useState({ nodes: 0, edges: 0 });
+  const markerId = useId();
 
   // Seed node lookup for labels / colors
   const accountMap = useRef(new Map<string, SimulatorAccount>());
@@ -78,31 +80,20 @@ export function LiveGraph({ accounts, txns, delta, height = 320 }: LiveGraphProp
     const H = rect.height || height;
 
     const defs = svg.append("defs");
-    defs
-      .append("marker")
-      .attr("id", "sim-arrow")
-      .attr("viewBox", "0 -5 10 10")
-      .attr("refX", 16)
-      .attr("refY", 0)
-      .attr("markerWidth", 4)
-      .attr("markerHeight", 4)
-      .attr("orient", "auto")
-      .append("path")
-      .attr("d", "M0,-5L10,0L0,5")
-      .attr("fill", "rgba(183,194,214,0.6)");
-
-    defs
-      .append("marker")
-      .attr("id", "sim-arrow-red")
-      .attr("viewBox", "0 -5 10 10")
-      .attr("refX", 16)
-      .attr("refY", 0)
-      .attr("markerWidth", 4)
-      .attr("markerHeight", 4)
-      .attr("orient", "auto")
-      .append("path")
-      .attr("d", "M0,-5L10,0L0,5")
-      .attr("fill", "var(--accent-red)");
+    for (const [level, color] of Object.entries(transferColors)) {
+      defs
+        .append("marker")
+        .attr("id", `${markerId}-arrow-${level}`)
+        .attr("viewBox", "0 -5 10 10")
+        .attr("refX", 16)
+        .attr("refY", 0)
+        .attr("markerWidth", 4)
+        .attr("markerHeight", 4)
+        .attr("orient", "auto")
+        .append("path")
+        .attr("d", "M0,-5L10,0L0,5")
+        .attr("fill", color);
+    }
 
     const filter = defs
       .append("filter")
@@ -148,14 +139,11 @@ export function LiveGraph({ accounts, txns, delta, height = 320 }: LiveGraphProp
       .force("center", d3.forceCenter(W / 2, H / 2))
       .force("collision", d3.forceCollide(32));
 
-    simRef.current = sim;
-
     stateRef.current = {
       nodes,
       links,
       nodeMap: new Map(),
       linkMap: new Map(),
-      edgeElMap: new Map(),
       nodeSel: null,
       edgeSel: null,
       container,
@@ -169,10 +157,10 @@ export function LiveGraph({ accounts, txns, delta, height = 320 }: LiveGraphProp
       if (!s) return;
       if (s.edgeSel) {
         s.edgeSel
-          .attr("x1", (d: any) => (d.source as NodeDatum).x ?? 0)
-          .attr("y1", (d: any) => (d.source as NodeDatum).y ?? 0)
-          .attr("x2", (d: any) => (d.target as NodeDatum).x ?? 0)
-          .attr("y2", (d: any) => (d.target as NodeDatum).y ?? 0);
+          .attr("x1", (d) => (d.source as NodeDatum).x ?? 0)
+          .attr("y1", (d) => (d.source as NodeDatum).y ?? 0)
+          .attr("x2", (d) => (d.target as NodeDatum).x ?? 0)
+          .attr("y2", (d) => (d.target as NodeDatum).y ?? 0);
       }
       if (s.nodeSel) {
         s.nodeSel.attr("transform", (d) => `translate(${d.x ?? 0},${d.y ?? 0})`);
@@ -186,66 +174,8 @@ export function LiveGraph({ accounts, txns, delta, height = 320 }: LiveGraphProp
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Merge historical txns dynamically when they arrive or change
-  useEffect(() => {
-    const s = stateRef.current;
-    if (!s || !txns) return;
-    
-    let changed = false;
-    const recentTxns = [...txns].reverse();
-    for (const t of recentTxns) {
-      for (const acc of [t.sender, t.receiver]) {
-        if (!s.nodeMap.has(acc)) {
-          const seed = accountMap.current.get(acc);
-          const risk = acc === t.sender ? t.sender_risk : t.receiver_risk;
-          const node: NodeDatum = {
-            id: acc,
-            label: seed?.name || acc,
-            risk: risk || 0,
-            color: seed?.avatar_color ?? riskColor(risk || 0),
-            x: s.W / 2 + (Math.random() - 0.5) * 160,
-            y: s.H / 2 + (Math.random() - 0.5) * 160,
-          };
-          s.nodeMap.set(acc, node);
-          s.nodes.push(node);
-          changed = true;
-        } else {
-          const existing = s.nodeMap.get(acc)!;
-          const risk = acc === t.sender ? t.sender_risk : t.receiver_risk;
-          if (risk !== undefined) {
-            existing.risk = Math.max(existing.risk, risk);
-            existing.color = riskColor(existing.risk);
-          }
-        }
-      }
-
-      const key = `${t.sender}->${t.receiver}`;
-      if (!s.linkMap.has(key)) {
-        const link: LinkDatum = {
-          key,
-          source: t.sender,
-          target: t.receiver,
-          value: t.amount,
-          tx_count: 1,
-          is_suspicious: t.risk_score >= 50,
-          risk: t.risk_score,
-        };
-        s.linkMap.set(key, link);
-        s.links.push(link);
-        changed = true;
-      }
-    }
-    
-    if (changed) {
-      renderGraph(s);
-      s.sim?.alpha(0.5).restart();
-      setCounts({ nodes: s.nodes.length, edges: s.links.length });
-    }
-  }, [txns]);
-
   const renderGraph = (s: GraphState) => {
-    if (!simRef.current) return;
-    const sim = simRef.current;
+    const sim = s.sim;
 
     // Edges keyed by "sender->receiver"
     let edgeSel = s.container
@@ -253,37 +183,25 @@ export function LiveGraph({ accounts, txns, delta, height = 320 }: LiveGraphProp
       .selectAll<SVGLineElement, LinkDatum>("line")
       .data(s.links, (d) => d.key);
 
-    const edgeEnter = edgeSel.enter().append("line");
-    edgeEnter
-      .attr("marker-end", (d) =>
-        d.is_suspicious ? "url(#sim-arrow-red)" : "url(#sim-arrow)",
-      )
-      .attr("stroke-dasharray", (d) => (d.is_suspicious ? "7,5" : null))
-      .attr("stroke-linecap", "round");
-    edgeEnter.each(function (d) {
-      s.edgeElMap.set(d.key, this as SVGLineElement);
-    });
+    const edgeEnter = edgeSel.enter().append("line").attr("stroke-linecap", "round");
+    edgeEnter.append("title");
     edgeSel = edgeEnter.merge(edgeSel);
 
-    const maxVal = Math.max(...s.links.map((l) => l.value || 1), 1);
+    edgeSel.select("title").text(({ transaction: t }) =>
+      `${t.sender} → ${t.receiver} · ${formatAmount(t.amount)} · ${t.risk_level} risk · ${t.status.replace(/_/g, " ")}`,
+    );
     edgeSel
-      .attr("stroke", (d) => {
-        const norm = (d.value || 0) / maxVal;
-        if (d.is_suspicious || d.risk >= 50) return "var(--accent-red)";
-        if (norm > 0.6) return "rgba(0,229,255,0.7)";
-        return "rgba(183,194,214,0.4)";
-      })
-      .attr("stroke-width", (d) => {
-        const norm = (d.value || 0) / maxVal;
-        if (d.is_suspicious || d.risk >= 50) return 2.4;
-        if (norm > 0.6) return 1.8;
-        return 1.1;
-      })
-      .attr("stroke-opacity", (d) => (d.is_suspicious ? 0.92 : 0.5))
-      .attr("x1", (d: any) => (d.source as NodeDatum).x ?? 0)
-      .attr("y1", (d: any) => (d.source as NodeDatum).y ?? 0)
-      .attr("x2", (d: any) => (d.target as NodeDatum).x ?? 0)
-      .attr("y2", (d: any) => (d.target as NodeDatum).y ?? 0);
+      .attr("marker-end", ({ transaction }) => `url(#${markerId}-arrow-${transaction.risk_level})`)
+      .attr("stroke-dasharray", ({ transaction }) => transaction.status !== "success" ? "7,5" : null)
+      .attr("stroke", ({ transaction }) => transferColors[transaction.risk_level])
+      .attr("stroke-width", ({ transaction }) =>
+        ({ low: 1.3, medium: 2.1, high: 2.8, critical: 3.5 })[transaction.risk_level],
+      )
+      .attr("stroke-opacity", ({ transaction }) => transaction.risk_level === "low" ? 0.65 : 1)
+      .attr("x1", (d) => (d.source as NodeDatum).x ?? 0)
+      .attr("y1", (d) => (d.source as NodeDatum).y ?? 0)
+      .attr("x2", (d) => (d.target as NodeDatum).x ?? 0)
+      .attr("y2", (d) => (d.target as NodeDatum).y ?? 0);
     edgeSel.exit().remove();
     s.edgeSel = edgeSel;
 
@@ -304,7 +222,7 @@ export function LiveGraph({ accounts, txns, delta, height = 320 }: LiveGraphProp
       .attr("r", 7)
       .attr("fill", (d) => d.color)
       .attr("fill-opacity", 0.85)
-      .attr("stroke", "rgba(255,255,255,0.15)")
+      .attr("stroke", "color-mix(in srgb, var(--text-muted) 22%, transparent)")
       .attr("stroke-width", 1.2)
       .attr("filter", (d) => (d.risk >= 50 ? "url(#sim-glow)" : ""))
       .transition()
@@ -329,106 +247,62 @@ export function LiveGraph({ accounts, txns, delta, height = 320 }: LiveGraphProp
     (sim.force("link") as d3.ForceLink<NodeDatum, LinkDatum>).links(s.links);
   };
 
-  const mergeDelta = (s: GraphState, d: SimulatorGraphDelta) => {
-    // Nodes from the delta override seed risk
-    for (const n of d.new_nodes ?? []) {
-      const existing = s.nodeMap.get(n.id);
-      if (existing) {
-        existing.risk = n.risk;
-        existing.color = riskColor(n.risk);
-      } else {
-        const seed = accountMap.current.get(n.id);
-        const node: NodeDatum = {
-          id: n.id,
-          label: n.label || n.id,
-          risk: n.risk,
-          color: seed?.avatar_color ?? riskColor(n.risk),
-          x: s.W / 2 + (Math.random() - 0.5) * 160,
-          y: s.H / 2 + (Math.random() - 0.5) * 160,
-        };
-        s.nodeMap.set(n.id, node);
-        s.nodes.push(node);
-      }
+  useEffect(() => {
+    const s = stateRef.current;
+    if (!s) return;
+
+    const latestByPair = new Map<string, SimulatorHistoryItem>();
+    for (const tx of txns) {
+      const key = `${tx.sender}->${tx.receiver}`;
+      if (!latestByPair.has(key)) latestByPair.set(key, tx);
     }
 
-    for (const e of d.new_edges ?? []) {
-      for (const acc of [e.source, e.target]) {
-        if (!s.nodeMap.has(acc)) {
-          const seed = accountMap.current.get(acc);
-          const node: NodeDatum = {
-            id: acc,
-            label: seed?.name || acc,
-            risk: 0,
-            color: seed?.avatar_color ?? riskColor(0),
+    let changed = false;
+    let added = false;
+    for (const [key, tx] of latestByPair) {
+      const existing = s.linkMap.get(key);
+      if (existing?.transaction === tx || (existing && existing.transaction.timestamp > tx.timestamp)) continue;
+
+      for (const [id, risk] of [[tx.sender, tx.sender_risk], [tx.receiver, tx.receiver_risk]] as const) {
+        const node = s.nodeMap.get(id);
+        if (node) {
+          if (risk > node.risk) {
+            node.risk = risk;
+            node.color = riskColor(risk);
+          }
+        } else {
+          const seed = accountMap.current.get(id);
+          const newNode = {
+            id,
+            label: seed?.name ?? id,
+            risk,
+            color: risk >= 50 ? riskColor(risk) : seed?.avatar_color ?? riskColor(risk),
             x: s.W / 2 + (Math.random() - 0.5) * 160,
             y: s.H / 2 + (Math.random() - 0.5) * 160,
           };
-          s.nodeMap.set(acc, node);
-          s.nodes.push(node);
+          s.nodeMap.set(id, newNode);
+          s.nodes.push(newNode);
         }
       }
 
-      const key = `${e.source}->${e.target}`;
-      const existing = s.linkMap.get(key);
       if (existing) {
-        existing.value += e.amount;
-        existing.tx_count += e.tx_count;
-        existing.is_suspicious = existing.is_suspicious || e.is_suspicious;
-        existing.risk = Math.max(existing.risk, e.risk);
+        existing.transaction = tx;
       } else {
-        const link: LinkDatum = {
-          key,
-          source: e.source,
-          target: e.target,
-          value: e.amount,
-          tx_count: e.tx_count,
-          is_suspicious: e.is_suspicious,
-          risk: e.risk,
-        };
+        const link = { key, source: tx.sender, target: tx.receiver, transaction: tx };
         s.linkMap.set(key, link);
         s.links.push(link);
+        added = true;
       }
+      changed = true;
     }
-  };
 
-  // Merge the latest delta whenever it changes
-  useEffect(() => {
-    const s = stateRef.current;
-    if (!s) return;
-    if (deltaRef.current === delta) return;
-    deltaRef.current = delta;
-    if (!delta) return;
-
-    mergeDelta(s, delta);
-    renderGraph(s);
-
-    // Flash the newest edge
-    const edges = delta.new_edges ?? [];
-    if (edges.length > 0) {
-      const key = `${edges[edges.length - 1].source}->${edges[edges.length - 1].target}`;
-      const el = s.edgeElMap.get(key);
-      if (el) {
-        d3.select(el)
-          .attr("stroke", "var(--accent-purple)")
-          .attr("stroke-width", 3.5)
-          .style("filter", "drop-shadow(0 0 8px rgba(139,92,246,0.9))");
-        window.setTimeout(() => renderGraph(s), 700);
-      }
+    if (changed) renderGraph(s);
+    if (added) {
+      s.sim.alpha(0.5).restart();
+      setCounts({ nodes: s.nodes.length, edges: s.links.length });
     }
-    s.sim?.alpha(0.7).restart();
-    setCounts({ nodes: s.nodes.length, edges: s.links.length });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [delta]);
-
-  // Initial render once canvas is ready
-  useEffect(() => {
-    const s = stateRef.current;
-    if (!s) return;
-    renderGraph(s);
-    s.sim?.alpha(0.5).restart();
-    setCounts({ nodes: s.nodes.length, edges: s.links.length });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [txns]);
 
   return (
     <div className="relative w-full" style={{ height, overflow: "hidden" }}>
@@ -446,38 +320,21 @@ export function LiveGraph({ accounts, txns, delta, height = 320 }: LiveGraphProp
           display: "flex",
           alignItems: "center",
           gap: 10,
+          flexWrap: "wrap",
+          right: 10,
           fontSize: 9,
           color: "var(--text-muted)",
           fontFamily: "JetBrains Mono, monospace",
         }}
       >
-        <span className="flex items-center gap-1">
-          <span
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: "50%",
-              background: "rgba(0,229,255,0.85)",
-              display: "inline-block",
-            }}
-          />
-          {counts.nodes} accounts
-        </span>
-        <span className="flex items-center gap-1">
-          <span
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: "50%",
-              background: "var(--accent-red)",
-              display: "inline-block",
-            }}
-          />
-          {counts.edges} transfers
-        </span>
-        <span style={{ color: "var(--accent-red)" }}>
-          red = risk ≥ 50
-        </span>
+        <span>{counts.nodes} accounts · {counts.edges} routes</span>
+        {Object.entries(transferColors).map(([level, color]) => (
+          <span key={level} className="flex items-center gap-1 capitalize">
+            <span aria-hidden="true" style={{ width: 12, borderTop: `2px solid ${color}` }} />
+            {level}
+          </span>
+        ))}
+        <span>Dashed = unsettled</span>
       </div>
     </div>
   );

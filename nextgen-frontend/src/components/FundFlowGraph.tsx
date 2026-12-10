@@ -50,11 +50,11 @@ function isHighFraudProbability(score?: number) {
 
 // ── GCN-style network graph helpers ──────────────────────────
 function getNetworkNodeColor(risk: number, isCenter: boolean): string {
-  if (isCenter) return "#a78bfa"; // purple for center account
+  if (isCenter) return "var(--accent-ink)"; // center account
   const r = risk <= 1 ? risk * 100 : risk;
-  if (r >= 70) return "#ef4444"; // red — illicit / high-risk
-  if (r >= 40) return "#64748b"; // grey — ambiguous / medium
-  return "#3b82f6";              // blue — licit / low-risk
+  if (r >= 70) return "var(--accent-red)"; // red — illicit / high-risk
+  if (r >= 40) return "var(--text-muted)"; // grey — ambiguous / medium
+  return "var(--accent-green)";              // green — licit / low-risk
 }
 
 function getNetworkNodeRadius(risk: number, isCenter: boolean): number {
@@ -293,7 +293,7 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
       .append("path")
       .attr("d", "M 40 0 L 0 0 0 40")
       .attr("fill", "none")
-      .attr("stroke", "rgba(255,255,255,0.05)")
+      .attr("stroke", "color-mix(in srgb, var(--text-muted) 16%, transparent)")
       .attr("stroke-width", 1);
     svg
       .append("rect")
@@ -470,12 +470,12 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
       .append("line")
       .attr("stroke", (d: any) => {
         if (isNetwork) {
-          return "#ffffff";
+          return "var(--text-muted)";
         }
         const norm = (d.value || 0) / maxVal;
         if (d.is_suspicious || norm > 0.7) return "var(--accent-red)";
-        if (norm > 0.4) return "rgba(0,229,255,0.55)";
-        return "rgba(183,194,214,0.36)";
+        if (norm > 0.4) return "color-mix(in srgb, var(--graph-neutral) 55%, transparent)";
+        return "color-mix(in srgb, var(--text-muted) 38%, transparent)";
       })
       .attr("stroke-width", (d: any) => {
         if (isNetwork) return d.is_suspicious ? 0.6 : 0.3;
@@ -639,7 +639,7 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
         if (d.id === accountId) return "var(--accent-blue)";
         return isHighFraudProbability(d.risk)
           ? "var(--accent-red)"
-          : "rgba(0,229,255,0.85)";
+          : "var(--graph-neutral)";
       })
       .attr("fill-opacity", (d) => {
         if (isNetwork) return d.id === accountId ? 1 : 0.85;
@@ -647,11 +647,11 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
       })
       .attr("stroke", (d) => {
         if (isNetwork) {
-          if (d.id === accountId) return "rgba(167,139,250,0.6)";
+          if (d.id === accountId) return "color-mix(in srgb, var(--accent-ochre) 60%, transparent)";
           return "none";
         }
-        if (d.id === accountId) return "rgba(0,229,255,0.6)";
-        return "rgba(255,255,255,0.1)";
+        if (d.id === accountId) return "color-mix(in srgb, var(--accent-ink) 60%, transparent)";
+        return "color-mix(in srgb, var(--text-muted) 22%, transparent)";
       })
       .attr("stroke-width", isNetwork ? 1 : 1.5)
       .attr("filter", (d) => {
@@ -688,7 +688,7 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
         .text((d: any) => (d.id.length > 8 ? d.id.slice(-8) : d.id))
         .attr("dy", 20)
         .attr("text-anchor", "middle")
-        .style("fill", "#a78bfa")
+        .style("fill", "var(--accent-ink)")
         .style("font-size", "9px")
         .style("font-weight", "600");
     }
@@ -735,8 +735,8 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
       .attr("stroke", (d: any) => {
         const norm = (d.value || 0) / maxVal;
         if (d.is_suspicious || norm > 0.7) return "var(--accent-red)";
-        if (norm > 0.4) return "rgba(0,229,255,0.55)";
-        return "rgba(183,194,214,0.36)";
+        if (norm > 0.4) return "color-mix(in srgb, var(--graph-neutral) 55%, transparent)";
+        return "color-mix(in srgb, var(--text-muted) 38%, transparent)";
       })
       .attr("stroke-width", (d: any) => {
         const norm = (d.value || 0) / maxVal;
@@ -792,10 +792,10 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
           ? "var(--accent-blue)"
           : isHighFraudProbability(d.risk)
             ? "var(--accent-red)"
-            : "rgba(0,229,255,0.85)",
+            : "var(--graph-neutral)",
       )
       .attr("fill-opacity", (d: any) => (d.id === r.centerAccount ? 1 : 0.75))
-      .attr("stroke", "rgba(255,255,255,0.1)")
+      .attr("stroke", "color-mix(in srgb, var(--text-muted) 22%, transparent)")
       .attr("stroke-width", 1.5)
       .attr("filter", (d: any) =>
         isHighFraudProbability(d.risk) || d.id === r.centerAccount
@@ -892,7 +892,7 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
           d3.select(el)
             .attr("stroke", "var(--accent-red)")
             .attr("stroke-width", 3.5)
-            .style("filter", "drop-shadow(0 0 8px rgba(255,61,113,0.8))");
+            .style("filter", "drop-shadow(0 0 8px color-mix(in srgb, var(--accent-red) 65%, transparent))");
           window.setTimeout(() => renderReplayGraph(r), 700);
         }
       }
@@ -919,7 +919,7 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
       .append("path")
       .attr("d", "M 40 0 L 0 0 0 40")
       .attr("fill", "none")
-      .attr("stroke", "rgba(255,255,255,0.05)")
+      .attr("stroke", "color-mix(in srgb, var(--text-muted) 16%, transparent)")
       .attr("stroke-width", 1);
     svg
       .append("rect")
@@ -1145,7 +1145,7 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
           alignItems: "center",
           gap: 8,
           padding: "6px 10px",
-          background: "rgba(11,15,25,0.82)",
+          background: "var(--bg-glass)",
           border: "1px solid var(--border)",
           borderRadius: 12,
           backdropFilter: "blur(10px)",
@@ -1161,15 +1161,9 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
                 padding: "4px 10px",
                 fontSize: 11,
                 textTransform: "capitalize",
-                background: layout === l
-                  ? (l === "network" ? "rgba(239,68,68,0.15)" : "rgba(0,229,255,0.2)")
-                  : undefined,
-                borderColor: layout === l
-                  ? (l === "network" ? "rgba(239,68,68,0.36)" : "rgba(0,229,255,0.36)")
-                  : undefined,
-                color: layout === l
-                  ? (l === "network" ? "#ef4444" : "var(--accent-blue)")
-                  : undefined,
+                background: layout === l ? "var(--parchment)" : undefined,
+                borderColor: layout === l ? "var(--border-hover)" : undefined,
+                color: layout === l ? "var(--accent-ink)" : undefined,
               }}
             >
               {l === "network" ? "🔬 network" : l}
@@ -1184,10 +1178,10 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
               padding: "4px 10px",
               fontSize: 11,
               background: showSuspiciousOnly
-                ? "rgba(255,61,113,0.14)"
+                ? "var(--risk-critical-tint)"
                 : undefined,
               borderColor: showSuspiciousOnly
-                ? "rgba(255,61,113,0.3)"
+                ? "color-mix(in srgb, var(--accent-red) 30%, transparent)"
                 : undefined,
               color: showSuspiciousOnly ? "var(--accent-red)" : undefined,
             }}
@@ -1249,8 +1243,8 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
           style={{
             padding: "4px 10px",
             fontSize: 11,
-            background: replayMode ? "rgba(0,229,255,0.2)" : undefined,
-            borderColor: replayMode ? "rgba(0,229,255,0.36)" : undefined,
+            background: replayMode ? "var(--parchment)" : undefined,
+            borderColor: replayMode ? "var(--border-hover)" : undefined,
             color: replayMode ? "var(--accent-blue)" : undefined,
           }}
         >
@@ -1276,9 +1270,9 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
                   fontSize: 10,
                   fontFamily: "JetBrains Mono, monospace",
                   background:
-                    speed === p.value ? "rgba(0,229,255,0.2)" : undefined,
+                    speed === p.value ? "var(--parchment)" : undefined,
                   borderColor:
-                    speed === p.value ? "rgba(0,229,255,0.36)" : undefined,
+                    speed === p.value ? "var(--border-hover)" : undefined,
                   color: speed === p.value ? "var(--accent-blue)" : undefined,
                 }}
               >
@@ -1360,7 +1354,7 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
             left: 16,
             zIndex: 10,
             padding: "10px 14px",
-            background: "rgba(11,15,25,0.9)",
+            background: "var(--bg-glass)",
             border: "1px solid var(--border)",
             borderRadius: 10,
             backdropFilter: "blur(10px)",
@@ -1381,10 +1375,10 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
             GCN Risk Classification
           </div>
           {[
-            { color: "#ef4444", label: "High Risk / Illicit (≥70%)" },
-            { color: "#64748b", label: "Medium Risk (40–69%)" },
-            { color: "#3b82f6", label: "Low Risk / Licit (<40%)" },
-            { color: "#a78bfa", label: "Center Account" },
+            { color: "var(--accent-red)", label: "High Risk / Illicit (≥70%)" },
+            { color: "var(--text-muted)", label: "Medium Risk (40–69%)" },
+            { color: "var(--accent-green)", label: "Low Risk / Licit (<40%)" },
+            { color: "var(--accent-ink)", label: "Center Account" },
           ].map((item) => (
             <div key={item.label} style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <div
@@ -1394,7 +1388,7 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
                   borderRadius: "50%",
                   background: item.color,
                   flexShrink: 0,
-                  boxShadow: item.color === "#ef4444" ? `0 0 6px ${item.color}80` : "none",
+                  boxShadow: item.color === "var(--accent-red)" ? `0 0 6px ${item.color}80` : "none",
                 }}
               />
               <span style={{ fontSize: 10, color: "var(--text-secondary)" }}>
@@ -1429,7 +1423,7 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            background: "rgba(11,15,25,0.6)",
+            background: "color-mix(in srgb, var(--bg-base) 75%, transparent)",
           }}
         >
           <LoadingState variant="pulse" message="Loading transaction stream..." />
@@ -1449,7 +1443,7 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
             alignItems: "center",
             gap: 10,
             padding: "8px 14px",
-            background: "rgba(11,15,25,0.9)",
+            background: "var(--bg-glass)",
             border: "1px solid var(--border)",
             borderRadius: 12,
             backdropFilter: "blur(10px)",
@@ -1509,9 +1503,9 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
                 fontSize: 10,
                 fontFamily: "JetBrains Mono, monospace",
                 background:
-                  speed === p.value ? "rgba(0,229,255,0.2)" : undefined,
+                  speed === p.value ? "var(--parchment)" : undefined,
                 borderColor:
-                  speed === p.value ? "rgba(0,229,255,0.36)" : undefined,
+                  speed === p.value ? "var(--border-hover)" : undefined,
                 color: speed === p.value ? "var(--accent-blue)" : undefined,
               }}
             >
@@ -1563,7 +1557,7 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
             zIndex: 10,
             maxWidth: 320,
             padding: "10px 14px",
-            background: "rgba(11,15,25,0.9)",
+            background: "var(--bg-glass)",
             border: "1px solid var(--border)",
             borderLeft: `3px solid ${
               currentTxn.label ? "var(--accent-red)" : "var(--accent-green)"
@@ -1635,7 +1629,7 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
               right: 0,
               width: 320,
               height: "100%",
-              background: "rgba(11, 15, 25, 0.72)",
+              background: "var(--bg-glass)",
               borderLeft: "1px solid var(--border)",
               display: "flex",
               flexDirection: "column",
@@ -1730,7 +1724,7 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
                       lineHeight: 1,
                       filter:
                         prediction.fraud_probability > 0.75
-                          ? `drop-shadow(0 0 12px ${getRiskColor(getRiskFromProb(prediction.fraud_probability))}60)`
+                          ? `drop-shadow(0 0 12px color-mix(in srgb, ${getRiskColor(getRiskFromProb(prediction.fraud_probability))} 38%, transparent))`
                           : "none",
                     }}
                   >
@@ -1977,7 +1971,7 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
               r={3 + (n.risk ?? 0.5) * 4}
                 fill={isHighFraudProbability(n.risk)
                   ? "var(--accent-red)"
-                  : "rgba(0,229,255,0.85)"}
+                  : "var(--graph-neutral)"}
               opacity={0.7}
             />
           ))}
@@ -2016,7 +2010,7 @@ function SemicircleGauge({
       : value >= 50
         ? "var(--accent-amber)"
         : value >= 25
-          ? "var(--accent-blue)"
+          ? "var(--risk-medium)"
           : "var(--accent-green)";
 
   return (
@@ -2028,7 +2022,7 @@ function SemicircleGauge({
         <path
           d="M 20 80 A 60 60 0 0 1 140 80"
           fill="none"
-          stroke="rgba(255,255,255,0.08)"
+          stroke="var(--border)"
           strokeWidth="8"
           strokeLinecap="round"
         />
@@ -2042,7 +2036,7 @@ function SemicircleGauge({
           strokeDasharray={`${dash} ${circumference}`}
           style={{
             transition: "stroke-dasharray 0.8s ease, stroke 0.3s ease",
-            filter: `drop-shadow(0 0 6px ${color}80)`,
+            filter: `drop-shadow(0 0 6px color-mix(in srgb, ${color} 25%, transparent))`,
           }}
         />
         {/* Value text */}

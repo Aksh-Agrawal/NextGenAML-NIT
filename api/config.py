@@ -36,6 +36,7 @@ class Settings:
     # --- Paths ---
     DATA_DIR: Path = BASE_DIR / "data"
     TRANSACTION_CSV: Path = DATA_DIR / "uploaded_transactions.csv"
+    UPLOADED_BEHAVIORAL_CSV: Path = DATA_DIR / "uploaded_behavioral_transactions.csv"
     SAVED_MODELS_DIR: Path = BASE_DIR / "saved_models"
     LOGS_DIR: Path = BASE_DIR / "logs"
 
@@ -58,8 +59,11 @@ class Settings:
     VOICE_AUTH_RETRY_SECONDS: int = int(os.getenv("VOICE_AUTH_RETRY_SECONDS", "300"))
     VOICE_AUTH_LANGUAGE: str = os.getenv("VOICE_AUTH_LANGUAGE", "hi-IN,en-IN")
     SARVAM_API_KEY: str = os.getenv("SARVAM_API_KEY", "")
-    SARVAM_TTS_MODEL: str = os.getenv("SARVAM_TTS_MODEL", "bulbul:v2")
-    SARVAM_STT_MODEL: str = os.getenv("SARVAM_STT_MODEL", "saaras:v2")
+    SARVAM_TTS_MODEL: str = os.getenv("SARVAM_TTS_MODEL", "bulbul:v4-flash")
+    if SARVAM_TTS_MODEL == "bulbul:v2":
+        SARVAM_TTS_MODEL = "bulbul:v4-flash"
+    SARVAM_TTS_SPEAKER: str = os.getenv("SARVAM_TTS_SPEAKER", "")
+    SARVAM_STT_MODEL: str = os.getenv("SARVAM_STT_MODEL", "saaras:v4")
     TWILIO_ACCOUNT_SID: str = os.getenv("TWILIO_ACCOUNT_SID", "")
     TWILIO_AUTH_TOKEN: str = os.getenv("TWILIO_AUTH_TOKEN", "")
     TWILIO_PHONE_NUMBER: str = os.getenv("TWILIO_PHONE_NUMBER", "")

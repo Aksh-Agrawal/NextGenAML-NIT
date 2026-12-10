@@ -224,14 +224,14 @@ class SimulatorService:
     def replay_ledger(self) -> int:
         """Replay the persisted ledger into the graph (startup, opt-in).
 
-        Runs synchronously on startup. Skips failed transactions and rescores
+        Runs synchronously on startup. Replays settled transactions and rescores
         affected accounts after replay. Returns the number of rows replayed.
         """
         records = self.ledger.read_all()
         replayed = 0
         affected: set[str] = set()
         for record in records:
-            if record.get("status") == "failed":
+            if record.get("status", "success") != "success":
                 continue
             tx = {
                 "sender": record["sender"],
@@ -368,8 +368,8 @@ class SimulatorService:
             )
         elif settings.VOICE_AUTH_ENABLED and tx_risk["score"] >= settings.VOICE_AUTH_THRESHOLD:
             tx["status"] = "pending_voice_confirmation"
-            tx["voice_status"] = "calling"
-            tx["voice_notes"] = "Transaction held pending Sarvam/Twilio voice confirmation."
+            tx["voice_status"] = "pending"
+            tx["voice_notes"] = "Funds held pending the payer's in-browser voice confirmation."
             alert = self._create_transaction_alert(
                 tx, tx_risk, reason="Voice confirmation required before settlement"
             )
@@ -634,8 +634,11 @@ class SimulatorService:
         signal = 0.0
 
         # Account-derived base risk
-        sender_risk = scores.get(sender, {}).get("risk_score", 0)
-        receiver_risk = scores.get(receiver, {}).get("risk_score", 0)
+        account_risks = []
+        for account_id in (sender, receiver):
+            account = self.wallet.get(account_id)
+            seed_risk = account.base_risk * 100 if account else 0
+            account_risks.append(max(seed_risk, scores.get(account_id, {}).get("risk_score", 0)))
 
         # Large transaction
         if amount >= 1_000_000:
@@ -728,7 +731,7 @@ class SimulatorService:
             flags.append("geo_anomaly")
 
         signal_score = min(100.0, signal)
-        base = max(sender_risk, receiver_risk)
+        base = max(account_risks)
         final = min(100.0, 0.5 * base + 0.5 * signal_score)
 
         if final >= 75:

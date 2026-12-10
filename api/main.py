@@ -106,6 +106,7 @@ from api.routers import (
     alerts,
     explain,
     analytics,
+    behavioral,
     model_info,
     reports,
     timeline,
@@ -122,6 +123,7 @@ app.include_router(accounts.router)
 app.include_router(alerts.router)
 app.include_router(explain.router)
 app.include_router(analytics.router)
+app.include_router(behavioral.router)
 app.include_router(model_info.router)
 app.include_router(reports.router)
 app.include_router(timeline.router)

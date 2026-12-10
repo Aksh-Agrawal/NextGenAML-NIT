@@ -23,11 +23,11 @@ export function formatPercent(n: number): string {
 
 export function getRiskColor(level: RiskLevel | string): string {
   switch (level?.toLowerCase()) {
-    case 'critical': return '#FF3D57'
-    case 'high': return '#FFB547'
-    case 'medium': return '#4D8EFF'
-    case 'low': return '#22C55E'
-    default: return '#8B90A0'
+    case 'critical': return 'var(--accent-red)'
+    case 'high': return 'var(--accent-amber)'
+    case 'medium': return 'var(--risk-medium, var(--accent-blue))'
+    case 'low': return 'var(--accent-green)'
+    default: return 'var(--text-muted)'
   }
 }
 

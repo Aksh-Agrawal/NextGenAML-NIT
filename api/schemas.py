@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Literal, Optional
 from enum import Enum
+
+
+BehavioralTier = Literal["Trusted", "Watch", "Elevated", "High-Risk"]
 
 
 # ── Enums ──────────────────────────────────────────────
@@ -91,6 +94,9 @@ class AccountRisk(BaseModel):
     volume_30d: float
     transaction_count: int
     fusion_weights: dict = {}
+    behavioral_score: float | None = None
+    behavioral_tier: BehavioralTier | None = None
+    behavioral_factors: dict | None = None
 
 
 class GraphNode(BaseModel):
@@ -98,6 +104,8 @@ class GraphNode(BaseModel):
     label: str
     type: str
     risk: float
+    tier: BehavioralTier | None = None
+    behavioral_score: float | None = None
 
 
 class GraphEdge(BaseModel):
@@ -236,3 +244,57 @@ class SimulatorPresetRequest(BaseModel):
     """Control a named fraud preset."""
     action: str = "start"  # start | pause | resume | stop
     tps: int = Field(5, ge=1, le=100)
+
+
+class BehavioralProfileResponse(BaseModel):
+    account_id: str
+    total_transactions: int
+    behavioral_score: float
+    tier: BehavioralTier
+    volume_baseline: float
+    volume_std: float
+    latest_amount: float
+    currency: str
+    volume_deviation_z: float
+    avg_interval_hours: float | None
+    latest_interval_hours: float | None
+    cross_bank_ratio: float | None
+    primary_format: str
+    is_laundering_flagged: bool | None
+    factors: dict
+    recent_transactions: list[dict]
+    full_timeline: list[dict] | None = None
+
+
+class BehavioralMetrics(BaseModel):
+    tier_distribution: dict[BehavioralTier, int]
+    avg_score: float
+    laundering_detected: int
+
+
+class BehavioralStatsResponse(BehavioralMetrics):
+    total_profiles: int
+    trusted: int
+    watch: int
+    elevated: int
+    high_risk: int
+
+
+class BehavioralScoreTxRequest(BaseModel):
+    sender_account: str = Field(min_length=1)
+    amount: float = Field(gt=0, allow_inf_nan=False)
+    from_bank: str | None = None
+    to_bank: str | None = None
+    payment_format: str = "Transfer"
+
+
+class BehavioralStatusResponse(BehavioralMetrics):
+    loaded: bool
+    filename: str
+    rows: int
+    accounts: int
+    columns: list[str]
+
+
+class BehavioralUploadResponse(BehavioralStatusResponse):
+    status: Literal["ok"] = "ok"

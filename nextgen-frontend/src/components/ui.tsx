@@ -1,6 +1,6 @@
 'use client'
 
-import { cn, getRiskColor } from '@/lib/utils'
+import { cn, getRiskColor, getRiskFromScore } from '@/lib/utils'
 import type { RiskLevel } from '@/lib/api'
 
 interface RiskBadgeProps {
@@ -41,10 +41,7 @@ interface ProbabilityBarProps {
 
 export function ProbabilityBar({ value, className, showLabel = false, height = 6 }: ProbabilityBarProps) {
   const pct = Math.min(100, Math.max(0, value * 100))
-  const color =
-    pct >= 75 ? 'var(--accent-red)' :
-    pct >= 50 ? 'var(--accent-amber)' :
-    pct >= 25 ? 'var(--accent-blue)' : 'var(--accent-green)'
+  const color = getRiskColor(getRiskFromScore(pct))
 
   return (
     <div className={cn('flex items-center gap-2', className)}>
@@ -54,7 +51,7 @@ export function ProbabilityBar({ value, className, showLabel = false, height = 6
           style={{
             width: `${pct}%`,
             background: color,
-            boxShadow: pct >= 75 ? `0 0 8px ${color}40` : 'none',
+            boxShadow: pct >= 75 ? 'var(--glow-red)' : 'none',
           }}
         />
       </div>
