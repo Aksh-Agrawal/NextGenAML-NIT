@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, CheckConstraint, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import JSON, CheckConstraint, ForeignKey, Index, String, UniqueConstraint, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -118,6 +118,35 @@ class Alert(Base):
     severity: Mapped[str]
     reason: Mapped[str]
     created_at: Mapped[str] = mapped_column(default=now)
+
+
+class Review(Base):
+    """The bank's decision on a held payment. The primary key allows only one."""
+    __tablename__ = "reviews"
+    __table_args__ = (CheckConstraint("decision IN ('approve', 'reject')", name="decision_known"),)
+
+    transaction_id: Mapped[str] = mapped_column(ForeignKey("transactions.transaction_id"), primary_key=True)
+    decision: Mapped[str]
+    note: Mapped[str]
+    decided_by: Mapped[str]
+    decided_at: Mapped[str] = mapped_column(default=now, index=True)
+
+
+class VoiceChange(Base):
+    """A customer's request to replace their voice."""
+    __tablename__ = "voice_changes"
+    __table_args__ = (
+        CheckConstraint("status IN ('requested', 'approved', 'rejected', 'used', 'expired')", name="status_known"),
+        Index("one_open_voice_change", "account_id", unique=True,
+              sqlite_where=text("status IN ('requested', 'approved')")),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.account_id"), index=True)
+    status: Mapped[str] = mapped_column(default="requested")
+    requested_at: Mapped[str] = mapped_column(default=now)
+    decided_by: Mapped[str | None]
+    expires_at: Mapped[int | None]                           # set on approval
 
 
 class AuditLog(Base):

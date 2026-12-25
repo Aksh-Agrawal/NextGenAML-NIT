@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { microphoneError, toWav } from "./wavRecording";
-import { ApiError, api } from "@/lib/api";
+import { ApiError } from "@/lib/api";
 
 const RECORD_SECONDS = 120;
 const MIN_SECONDS = 60;
@@ -36,7 +36,14 @@ async function openMicrophone(onLevel: (level: number) => void): Promise<Microph
   };
 }
 
-export function VoiceEnrollment({ onEnrolled }: { onEnrolled: () => void }) {
+interface Props {
+  send: (recording: Blob) => Promise<unknown>;
+  onEnrolled: () => void;
+  /** False while the page still needs something else first. */
+  ready?: boolean;
+}
+
+export function VoiceEnrollment({ send, onEnrolled, ready = true }: Props) {
   const [consent, setConsent] = useState(false);
   const [stage, setStage] = useState<Stage>("idle");
   const [level, setLevel] = useState(0);
@@ -100,7 +107,7 @@ export function VoiceEnrollment({ onEnrolled }: { onEnrolled: () => void }) {
     setError("");
     setUnsent(null);
     try {
-      await api.voiceEnroll(await toWav(recording));
+      await send(await toWav(recording));
       onEnrolled();
     } catch (failure) {
       const status = failure instanceof ApiError ? failure.status : 0;
@@ -196,7 +203,7 @@ export function VoiceEnrollment({ onEnrolled }: { onEnrolled: () => void }) {
         <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
         I agree to storing my voiceprint and using it to confirm my payments.
       </label>
-      <button type="button" className={unsent ? "quiet-button" : "customer-button"} disabled={!consent}
+      <button type="button" className={unsent ? "quiet-button" : "customer-button"} disabled={!consent || !ready}
         onClick={() => void checkMicrophone()}>
         {error ? "Record again" : "Check my microphone"}
       </button>

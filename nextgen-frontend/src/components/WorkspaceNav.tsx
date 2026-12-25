@@ -7,6 +7,8 @@ import {
   LayoutDashboard,
   GitFork,
   Bell,
+  ClipboardList,
+  Users,
   Search,
   FileText,
   Fingerprint,
@@ -20,11 +22,13 @@ const NAV_ITEMS = [
   { href: "/bank", label: "Dashboard", icon: LayoutDashboard },
   { href: "/bank/fund-flow", label: "Fund Flow", icon: GitFork },
   { href: "/bank/alerts", label: "Alerts", icon: Bell },
+  { href: "/bank/customers", label: "Customers", icon: Users },
   { href: "/bank/patterns", label: "Patterns", icon: Search },
   { href: "/bank/behavioral", label: "Behavioral", icon: Fingerprint },
   { href: "/bank/reports", label: "Reports", icon: FileText },
   { href: "/bank/monitor", label: "Monitor", icon: Activity },
   { href: "/bank/simulator", label: "Simulator", icon: Smartphone },
+  { href: "/bank/audit", label: "Audit log", icon: ClipboardList },
 ];
 
 export function WorkspaceNav() {

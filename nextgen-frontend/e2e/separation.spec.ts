@@ -1,25 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
+import { AML_WORDS, newMobile, PASSWORD, signIn, signInBank } from "./helpers";
 
 const BANK_PAGES = ["/bank", "/bank/fund-flow", "/bank/alerts", "/bank/patterns", "/bank/behavioral",
-  "/bank/reports", "/bank/monitor", "/bank/simulator"];
-const CUSTOMER_PAGES = ["/app", "/app/kyc", "/app/pay", "/app/transactions", "/app/profile"];
-const PASSWORD = "a demo password";
-const AML_WORDS = /launder|suspicious|\baml\b|fraud|risk/i;
+  "/bank/reports", "/bank/monitor", "/bank/simulator", "/bank/customers", "/bank/audit"];
+const CUSTOMER_PAGES = ["/app", "/app/kyc", "/app/pay", "/app/transactions", "/app/voice", "/app/profile"];
 
-const newMobile = () => `9${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`;
 const linksTo = (page: Page, side: string) => page.locator(`a[href="${side}"], a[href^="${side}/"], a[href="${side}-signin"]`);
-
-async function signIn(page: Page, address: string, idLabel: string, id: string, password: string) {
-  await page.goto(address);
-  await page.getByLabel(idLabel).fill(id);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
-}
-
-const signInBank = async (page: Page) => {
-  await signIn(page, "/bank-signin", "Username", "bankadmin", process.env.SEED_BANKADMIN_PASSWORD!);
-  await expect(page).toHaveURL(/\/bank$/);
-};
 
 test("signed-out visitors go to the right sign-in page", async ({ page }) => {
   for (const [pages, signin] of [[BANK_PAGES, "/bank-signin"], [CUSTOMER_PAGES, "/signin"]] as const) {
@@ -138,7 +124,7 @@ test("bank staff can open every bank page, and none links to the customer app", 
   await signInBank(page);
   for (const path of BANK_PAGES) {
     await page.goto(path);
-    await expect(page.locator("main button").first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator("main :is(button, input)").first()).toBeVisible({ timeout: 20_000 });
     await expect(linksTo(page, "/app")).toHaveCount(0);
     await expect(page.locator('a[href="/signin"], a[href="/signup"]')).toHaveCount(0);
     await page.waitForTimeout(1500);

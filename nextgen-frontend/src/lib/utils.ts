@@ -71,6 +71,10 @@ export function formatTimestamp(dateStr: string): string {
   }
 }
 
+/** Date and time in India, for records that may be days old. */
+export const formatDateTime = (value: string | number) =>
+  new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
+
 /** Whole paise as rupees, for example ₹10,000.00. */
 export const formatPaise = (paise: number) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(paise / 100);

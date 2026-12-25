@@ -285,11 +285,20 @@ class SimulatorService:
         self._tx_counter += 1
         return envelope
 
-    def finish_voice(self, record: dict, alert: dict | None = None) -> dict:
-        """After a voice decision is saved: update the graph and build the event."""
-        scores = self._rescore([record["sender"], record["receiver"]])
-        self._update_high_risk(scores)
-        return self._finish("VOICE_CONFIRMATION_RESULT", record, scores, alert)
+    async def decide(self, change) -> dict:
+        """Save a decision with ``change() -> (record, alert)``, then update the graph and tell the live feed."""
+        def run():
+            record, alert = change()
+            if record["status"] == "pending_voice":
+                return record, None
+            scores = self._rescore([record["sender"], record["receiver"]])
+            self._update_high_risk(scores)
+            return record, self._finish("PAYMENT_DECIDED", record, scores, alert)
+
+        record, event = await asyncio.get_running_loop().run_in_executor(self._executor, run)
+        if event:
+            await self.broadcast(event)
+        return record
 
     def _finish(self, kind: str, record: dict, scores: dict, alert: dict | None) -> dict:
         graph_delta = {"new_nodes": [], "new_edges": [], "updated_node_ids": []}

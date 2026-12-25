@@ -64,7 +64,7 @@ class VoiceAuthService:
         except RecordingRejected as exc:
             return self._result("retry", str(exc), transcript)
 
-        record = await self._decide(lambda: payments.record_voice(payment_id, score))
+        record = await self.simulator.decide(lambda: payments.record_voice(payment_id, score))
         if record["status"] == "pending_voice":
             left = self.settings.VOICE_MATCH_MAX_ATTEMPTS - record["voice_mismatches"]
             return self._result("mismatch", f"Voice did not match. Attempts left: {left}.", transcript)
@@ -78,18 +78,7 @@ class VoiceAuthService:
         return {"status": status, "message": message, "transcript": transcript, "payment": payment}
 
     async def cancel(self, payment_id: str) -> dict:
-        return await self._decide(lambda: (payments.cancel(payment_id), None))
-
-    async def _decide(self, change) -> dict:
-        """Save a decision in the worker thread, then tell the live feed if the payment is no longer waiting."""
-        def run():
-            record, alert = change()
-            return record, None if record["status"] == "pending_voice" else self.simulator.finish_voice(record, alert)
-
-        record, event = await asyncio.get_running_loop().run_in_executor(self.simulator._executor, run)
-        if event:
-            await self.simulator.broadcast(event)
-        return record
+        return await self.simulator.decide(lambda: (payments.cancel(payment_id), None))
 
     @staticmethod
     def phrase_matches(transcript: str, code: str) -> bool:

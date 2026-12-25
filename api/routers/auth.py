@@ -118,12 +118,9 @@ def sign_out(request: Request, response: Response, user: User = Depends(security
 
 @router.post("/password")
 def change_password(req: PasswordChangeRequest, request: Request, user: User = Depends(security.current_user)):
-    attempt = security.take_attempt({f"password:{user.id}": 5})
-    if not security.password_matches(user, req.current):
-        raise HTTPException(status_code=403, detail="The current password is wrong.")
+    security.confirm_password(user, req.current)
     new_hash = security.hash_password(req.new)
     with db.write() as session:
-        security.undo_attempt(session, attempt)
         session.get(User, user.id).password_hash = new_hash
         session.execute(delete(LoginSession).where(
             LoginSession.user_id == user.id, LoginSession.token_hash != request.state.login.token_hash))

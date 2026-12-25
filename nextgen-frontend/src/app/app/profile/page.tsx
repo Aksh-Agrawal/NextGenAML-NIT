@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
+import { VoiceChangePanel } from "@/components/customer/VoiceChangePanel";
 import { signOut, useProfile } from "@/components/SessionGuard";
 import { api } from "@/lib/api";
 
@@ -48,6 +49,7 @@ export default function ProfilePage() {
           <p>This is a demo ID. It can&apos;t receive real money.</p>
         </section>
       )}
+      {profile.kyc_status === "active" && <VoiceChangePanel />}
       <section className="customer-panel">
         <h2>Change password</h2>
         <form method="post" className="account-form" onSubmit={changePassword}>

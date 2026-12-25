@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { VoiceEnrollment } from "@/components/customer/VoiceEnrollment";
 import { useProfile } from "@/components/SessionGuard";
+import { api } from "@/lib/api";
 
 export default function KycPage() {
   const { data: profile } = useProfile();
@@ -30,7 +31,7 @@ export default function KycPage() {
           <li>We don&apos;t ask for Aadhaar, PAN or any other identity number.</li>
         </ul>
       </section>
-      <VoiceEnrollment onEnrolled={() => void queryClient.invalidateQueries({ queryKey: ["me"] })} />
+      <VoiceEnrollment send={api.voiceEnroll} onEnrolled={() => void queryClient.invalidateQueries({ queryKey: ["me"] })} />
     </>
   );
 }

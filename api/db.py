@@ -5,7 +5,7 @@ from functools import lru_cache
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, func
 from sqlalchemy.orm import Session
 
 from api.config import BASE_DIR, settings
@@ -45,6 +45,13 @@ def write():
     """One transaction: everything is saved, or nothing is if an error is raised."""
     with Session(engine().execution_options(immediate=True), expire_on_commit=False) as session, session.begin():
         yield session
+
+
+def page(session, query, number: int, size: int) -> dict:
+    """One page of a query's rows, and how many there are in all."""
+    total = session.scalar(query.with_only_columns(func.count(), maintain_column_froms=True).order_by(None))
+    rows = session.execute(query.offset((number - 1) * size).limit(size)).all()
+    return {"items": rows, "total": total, "page": number, "limit": size}
 
 
 def migrate() -> None:

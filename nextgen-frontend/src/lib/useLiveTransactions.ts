@@ -59,7 +59,7 @@ export function useLiveTransactions() {
     let changed = false;
     for (const item of items) {
       const previous = recent.get(item.transaction_id);
-      if (previous && (previous.status === item.status || previous.status !== "pending_voice")) {
+      if (previous && (previous.status === item.status || !["pending_voice", "under_review"].includes(previous.status))) {
         continue;
       }
       recent.set(item.transaction_id, item);
@@ -132,7 +132,7 @@ export function useLiveTransactions() {
       ws.onmessage = (e) => {
         try {
           const data = JSON.parse(e.data as string) as LiveEnvelope;
-          if (data.type === "NEW_TRANSACTION" || data.type === "VOICE_CONFIRMATION_RESULT") {
+          if (data.type === "NEW_TRANSACTION" || data.type === "PAYMENT_DECIDED") {
             pushEnvelope(data);
           }
         } catch {

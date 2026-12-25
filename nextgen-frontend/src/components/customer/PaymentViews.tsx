@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Payment } from "@/lib/api";
-import { formatPaise } from "@/lib/utils";
+import { formatDateTime, formatPaise } from "@/lib/utils";
 
 const STATUS = {
   success: "Paid",
@@ -11,7 +11,6 @@ const STATUS = {
 } satisfies Record<Payment["status"], string>;
 
 const day = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
-const moment = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
 
 const statusText = ({ status, direction }: Payment) => (direction === "in" ? "Received" : STATUS[status]);
 const signedAmount = ({ amount_paise, direction }: Payment) => `${direction === "in" ? "+" : "−"}${formatPaise(amount_paise)}`;
@@ -46,7 +45,7 @@ export function Receipt({ payment }: { payment: Payment }) {
         <div><dt>{incoming ? "From" : "To"}</dt><dd>{payment.counterparty.name}</dd></div>
         <div><dt>UPI ID</dt><dd>{payment.counterparty.upi_id}</dd></div>
         {payment.remark && <div><dt>Note</dt><dd>{payment.remark}</dd></div>}
-        <div><dt>Date</dt><dd>{moment.format(new Date(payment.timestamp))}</dd></div>
+        <div><dt>Date</dt><dd>{formatDateTime(payment.timestamp)}</dd></div>
         <div><dt>Transaction ID</dt><dd>{payment.transaction_id}</dd></div>
       </dl>
       {payment.status === "awaiting_voice" && (

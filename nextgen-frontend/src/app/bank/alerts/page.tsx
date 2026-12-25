@@ -23,6 +23,7 @@ import {
   ErrorCard,
   StatPill,
 } from "@/components/ui";
+import { ReviewQueue } from "@/components/bank/ReviewQueue";
 import { VoiceAuthDashboard } from "@/components/VoiceAuthDashboard";
 
 type SortKey = "account_id" | "risk_score" | "volume_30d" | "transaction_count";
@@ -237,6 +238,8 @@ export default function AlertsPage() {
           </div>
         </div>
       </div>
+
+      <ReviewQueue />
 
       <VoiceAuthDashboard />
 

@@ -11,7 +11,7 @@ from sqlalchemy import exists, select, update
 
 from api import db
 from api.config import settings
-from api.models import Account, Alert, Transaction, now
+from api.models import Account, Alert, Review, Transaction, now
 from api.security import audit
 
 VOICE_WAIT_SECONDS = 15 * 60
@@ -30,6 +30,11 @@ class PaymentError(ValueError):
 class NotWaiting(PaymentError):
     def __init__(self):
         super().__init__("This payment is no longer waiting for your voice.")
+
+
+class AlreadyDecided(PaymentError):
+    def __init__(self):
+        super().__init__("This payment is not waiting for a review.")
 
 
 class VoiceLocked(PaymentError):
@@ -197,4 +202,32 @@ def cancel(payment_id: str) -> dict:
         payment, _ = _waiting(session, payment_id)
         payment.status = "cancelled"
         payment.failure_reason = "Cancelled by the customer"
+        return to_dict(payment)
+
+
+def cancel_waiting(session, account_id: str) -> list[dict]:
+    """Withdraw every payment still waiting for this customer's voice."""
+    waiting = session.scalars(select(Transaction).where(
+        Transaction.sender == account_id, Transaction.status == "pending_voice")).all()
+    for payment in waiting:
+        payment.status = "cancelled"
+        payment.failure_reason = "The customer changed their voice"
+    return [to_dict(payment) for payment in waiting]
+
+
+# ── Bank review ───────────────────────────────────────
+def review(payment_id: str, decision: str, note: str, decided_by: str) -> dict:
+    """Approve or reject a held payment, once. Only payments that already passed the voice check get here."""
+    with db.write() as session:
+        payment = session.get(Transaction, payment_id)
+        if payment is None or payment.status != "under_review":
+            raise AlreadyDecided
+        if decision == "approve":
+            _settle(session, payment)
+        else:
+            payment.status = "rejected"
+            payment.failure_reason = "Rejected by the bank"
+        session.add(Review(transaction_id=payment_id, decision=decision, note=note, decided_by=decided_by))
+        audit(session, decided_by, "payment_approved" if decision == "approve" else "payment_rejected", payment_id,
+              f"No money moved: {payment.failure_reason}" if payment.status == "failed" else "")
         return to_dict(payment)

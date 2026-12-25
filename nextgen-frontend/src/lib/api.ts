@@ -152,14 +152,6 @@ export interface MonitorResponse {
   flags: string[];
 }
 
-export interface MonitorStats {
-  total_transactions_processed: number;
-  total_alerts_generated: number;
-  average_risk_score: number;
-  model_inference_latency_ms: number;
-  uptime_seconds: number;
-}
-
 export interface ModelInfo {
   model_type: string;
   version: string;
@@ -227,6 +219,7 @@ export interface SimulatorHistoryItem {
   sender: string;
   receiver: string;
   amount: number;
+  amount_paise: number;
   currency: string;
   remark: string;
   timestamp: string;
@@ -306,6 +299,51 @@ export interface VoiceCheck {
   voice_mismatches: number;
 }
 
+export interface Page<T> {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export type Decision = "approve" | "reject";
+
+export interface HeldPayment extends SimulatorHistoryItem {
+  sender_name: string;
+  receiver_name: string;
+  voice_score: number | null;
+  review: { decision: Decision; note: string; decided_by: string; decided_at: string } | null;
+}
+
+export interface BankCustomer {
+  account_id: string;
+  login_id: string;
+  name: string;
+  mobile: string;
+  upi_id: string | null;
+  balance_paise: number;
+  kyc_status: "pending" | "active";
+  frozen: boolean;
+  created_at: string;
+}
+
+export interface BankCustomerDetail extends BankCustomer {
+  voice_enrolled_at: string | null;
+  voice_locked_until: number | null;
+  voice_change: VoiceChange["status"];
+  risk_score: number;
+  payments: SimulatorHistoryItem[];
+}
+
+export interface AuditEntry {
+  id: number;
+  at: string;
+  actor: string;
+  action: string;
+  target: string;
+  detail: string;
+}
+
 export interface VoiceStats {
   pending: number;
   confirmed: number;
@@ -338,6 +376,12 @@ export interface AccountSummary {
   trend: Array<{ date: string; amount_paise: number }>;
   top_payees: Array<Payee & { amount_paise: number }>;
   recent: Payment[];
+}
+
+export interface VoiceChange {
+  status: "requested" | "approved" | "rejected" | "used" | "expired" | null;
+  /** Unix seconds, once approved. */
+  expires_at: number | null;
 }
 
 export interface VoiceVerifyResult {
@@ -661,8 +705,6 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  monitorStats: () => fetchAPI<MonitorStats>("/monitor/statistics"),
-
   generateReport: (accountId: string, includeGraph = true) =>
     fetchAPI<{
       report_id: string;
@@ -732,6 +774,29 @@ export const api = {
 
   voiceStats: () => fetchAPI<VoiceStats>("/voice/stats"),
 
+  // ── Reviews, customers and the audit log ─────────────
+  reviews: (waiting: boolean, page: number) =>
+    fetchJson<Page<HeldPayment>>(`/api/bank/reviews?waiting=${waiting}&page=${page}`),
+
+  decideReview: (id: string, decision: Decision, note: string) =>
+    postJson<SimulatorHistoryItem>(`/api/bank/reviews/${encodeURIComponent(id)}/${decision}`, { note }),
+
+  customers: (search: string, page: number) =>
+    fetchJson<Page<BankCustomer>>(`/api/bank/customers?${new URLSearchParams({ search, page: String(page) })}`),
+
+  customer: (id: string) => fetchJson<BankCustomerDetail>(`/api/bank/customers/${encodeURIComponent(id)}`),
+
+  setFrozen: (id: string, frozen: boolean) =>
+    postJson<BankCustomer>(`/api/bank/customers/${encodeURIComponent(id)}/${frozen ? "freeze" : "unfreeze"}`),
+
+  voiceChanges: () =>
+    fetchJson<Array<{ id: number; account_id: string; name: string; requested_at: string }>>("/api/bank/voice-changes"),
+
+  decideVoiceChange: (id: number, decision: Decision) => postJson(`/api/bank/voice-changes/${id}/${decision}`),
+
+  audit: (search: string, page: number) =>
+    fetchJson<Page<AuditEntry>>(`/api/bank/audit?${new URLSearchParams({ search, page: String(page) })}`),
+
   // ── Customer app ─────────────────────────────────────
   summary: () => fetchJson<AccountSummary>("/api/customer/summary"),
 
@@ -768,6 +833,18 @@ export const api = {
     const body = new FormData();
     body.append("audio", recording, "response.wav");
     return fetchJson<VoiceVerifyResult>(`/api/customer/payments/${encodeURIComponent(id)}/verify`, { method: "POST", body });
+  },
+
+  voiceChange: () => fetchJson<VoiceChange>("/api/customer/voice-change"),
+
+  requestVoiceChange: (password: string) => postJson<VoiceChange>("/api/customer/voice-change", { password }),
+
+  recordNewVoice: (recording: Blob, password: string) => {
+    const body = new FormData();
+    body.append("audio", recording, "voice.wav");
+    body.append("consent", "true");
+    body.append("password", password);
+    return fetchJson<VoiceChange>("/api/customer/voice-change/recording", { method: "POST", body });
   },
 
   voiceEnroll: (recording: Blob) => {

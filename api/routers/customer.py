@@ -15,7 +15,7 @@ from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from api import db, security
+from api import db, security, voice_changes
 from api.models import Account, User
 from api.speaker_verification import RecordingRejected, VoiceMatchUnavailable, read_wav
 from simulator import payment_queries, payments
@@ -112,6 +112,69 @@ async def enroll_voice(audio: UploadFile = File(...), consent: bool = Form(False
     except VoiceMatchUnavailable as exc:
         raise _unavailable(exc) from None
     return {"kyc_status": "active", "speech_seconds": saved["speech_seconds"]}
+
+
+# ── Changing the voice later ──────────────────────────
+class VoiceChangeRequest(BaseModel):
+    password: str = Field(max_length=256)
+
+
+def _may_change_voice(user: User) -> None:
+    if user.account.kyc_status != "active":
+        raise HTTPException(status_code=409, detail="Complete voice KYC first.")
+    if user.account.frozen:
+        raise HTTPException(status_code=403, detail="Your account is paused. Contact your bank.")
+
+
+@router.get("/voice-change")
+def voice_change(user: User = Depends(security.current_user)):
+    return voice_changes.latest(user.account_id)
+
+
+@router.post("/voice-change")
+def request_voice_change(req: VoiceChangeRequest, user: User = Depends(security.current_user)):
+    _may_change_voice(user)
+    security.confirm_password(user, req.password)
+    try:
+        voice_changes.request(user.account_id, user.login_id)
+    except voice_changes.VoiceChangeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    return voice_changes.latest(user.account_id)
+
+
+def _replace_voice(user: User, recording: bytes) -> list[dict]:
+    with _kyc_lock:
+        # Checked again inside the lock, so one approval cannot save two recordings.
+        with db.read() as session:
+            if session.get(Account, user.account_id).frozen:
+                raise HTTPException(status_code=403, detail="Your account is paused. Contact your bank.")
+        if voice_changes.latest(user.account_id)["status"] != "approved":
+            raise HTTPException(status_code=409, detail="Your bank has not approved a voice change.")
+        _voice().matcher.enroll(user.account_id, recording)
+        return voice_changes.complete(user.account_id, user.login_id)
+
+
+@router.post("/voice-change/recording")
+async def record_new_voice(audio: UploadFile = File(...), consent: bool = Form(False), password: str = Form(max_length=256),
+                           user: User = Depends(security.current_user)):
+    """Replace the voice after the bank approved it. The old voice works until this succeeds."""
+    _may_change_voice(user)
+    if voice_changes.latest(user.account_id)["status"] != "approved":
+        raise HTTPException(status_code=409, detail="Your bank has not approved a voice change.")
+    if not consent:
+        raise HTTPException(status_code=422, detail="Agree to voice enrolment to continue.")
+    await asyncio.to_thread(security.confirm_password, user, password)
+    security.take_attempt({f"kyc:{user.id}": 10})
+    recording = await _read_recording(audio, MAX_ENROLL_AUDIO_BYTES)
+    try:
+        cancelled = await asyncio.to_thread(_replace_voice, user, recording)
+    except RecordingRejected as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except VoiceMatchUnavailable as exc:
+        raise _unavailable(exc) from None
+    for payment in cancelled:
+        await _voice().simulator.decide(lambda: (payment, None))
+    return voice_changes.latest(user.account_id)
 
 
 # ── Payments ──────────────────────────────────────────

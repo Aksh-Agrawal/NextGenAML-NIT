@@ -3,9 +3,10 @@
 from datetime import date, datetime, time, timedelta, timezone
 
 from sqlalchemy import case, func, or_, select
+from sqlalchemy.orm import aliased
 
 from api import db
-from api.models import Account, Alert, Transaction as T
+from api.models import Account, Alert, Review, Transaction as T
 from simulator.customer_view import STATUS, customer_view
 from simulator.payments import alert_to_dict, to_dict
 
@@ -13,25 +14,37 @@ INDIA = timezone(timedelta(hours=5, minutes=30))
 TREND_DAYS = 14
 
 
-def _page(session, query, page: int, limit: int) -> dict:
-    total = session.scalar(select(func.count()).select_from(query.subquery()))
-    rows = session.execute(query.order_by(T.created_at.desc()).offset((page - 1) * limit).limit(limit)).all()
-    return {"items": rows, "total": total, "page": page, "limit": limit}
-
-
 # ── Bank ──────────────────────────────────────────────
-def bank_history(*, date_from=None, date_to=None, risk_level=None, sender=None, receiver=None,
+def bank_history(*, account=None, date_from=None, date_to=None, risk_level=None, sender=None, receiver=None,
                  min_amount=None, max_amount=None, page=1, limit=50) -> dict:
     conditions = [condition for value, condition in (
         (date_from, T.created_at >= (date_from or "")), (date_to, T.created_at <= (date_to or "")),
-        (risk_level, T.risk_level == risk_level),
+        (account, or_(T.sender == account, T.receiver == account)), (risk_level, T.risk_level == risk_level),
         (sender, T.sender.icontains(sender or "", autoescape=True)),
         (receiver, T.receiver.icontains(receiver or "", autoescape=True)),
         (min_amount, T.amount_paise >= (min_amount or 0) * 100), (max_amount, T.amount_paise <= (max_amount or 0) * 100),
     ) if value is not None and value != ""]
     with db.read() as session:
-        found = _page(session, select(T).where(*conditions), page, limit)
+        found = db.page(session, select(T).where(*conditions).order_by(T.created_at.desc()), page, limit)
         found["items"] = [to_dict(row.Transaction) for row in found["items"]]
+        return found
+
+
+def reviews(*, waiting: bool, page: int, limit: int) -> dict:
+    """Held payments: customers' first, then the oldest. Or the decided ones, newest first."""
+    payer, payee = aliased(Account), aliased(Account)
+    query = (select(T, payer.name, payee.name, Review)
+             .join(payer, payer.account_id == T.sender).join(payee, payee.account_id == T.receiver)
+             .outerjoin(Review))
+    query = query.where(T.status == "under_review") if waiting else query.where(Review.decision.is_not(None))
+    order = (T.simulated, T.created_at) if waiting else (Review.decided_at.desc(),)
+    with db.read() as session:
+        found = db.page(session, query.order_by(*order), page, limit)
+        found["items"] = [{
+            **to_dict(payment), "sender_name": sender, "receiver_name": receiver,
+            "review": review and {"decision": review.decision, "note": review.note, "decided_by": review.decided_by,
+                                  "decided_at": review.decided_at},
+        } for payment, sender, receiver, review in found["items"]]
         return found
 
 
@@ -104,7 +117,7 @@ def customer_history(account_id: str, *, search="", direction=None, status=None,
     if date_to:
         query = query.where(T.created_at < _start_of(date_to + timedelta(days=1)))
     with db.read() as session:
-        found = _page(session, query, page, limit)
+        found = db.page(session, query.order_by(T.created_at.desc()), page, limit)
         found["items"] = [_view(row, account_id) for row in found["items"]]
         return found
 
@@ -137,5 +150,5 @@ def customer_summary(account_id: str) -> dict:
             "trend": [{"date": str(d), "amount_paise": by_day.get(str(d), 0)}
                       for d in (first_day + timedelta(days=n) for n in range(TREND_DAYS))],
             "top_payees": [{"name": name, "upi_id": upi_id, "amount_paise": amount} for name, upi_id, amount in top],
-            "recent": [_view(row, account_id) for row in _page(session, _mine(account_id), 1, 5)["items"]],
+            "recent": [_view(row, account_id) for row in db.page(session, _mine(account_id).order_by(T.created_at.desc()), 1, 5)["items"]],
         }

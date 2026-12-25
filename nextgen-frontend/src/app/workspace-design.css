@@ -425,7 +425,7 @@ html[data-theme="dark"] .workspace-shell .graph-grid-bg {
   opacity: .57;
 }
 
-@media (max-width: 1360px) {
+@media (max-width: 1720px) {
   .workspace-model-label {
     position: absolute;
     width: 1px;
@@ -435,13 +435,13 @@ html[data-theme="dark"] .workspace-shell .graph-grid-bg {
   }
 }
 
-@media (max-width: 1220px) {
+@media (max-width: 1580px) {
   .workspace-routes { gap: 2px; }
   .workspace-route { padding-inline: 7px; font-size: 12px; }
   .workspace-route svg { display: none; }
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 1300px) {
   .workspace-health .status-dot + span {
     position: absolute;
     width: 1px;
@@ -848,3 +848,40 @@ html[data-theme="dark"] .ambient-backdrop--dashboard {
 @media (prefers-reduced-motion: reduce) {
   .workspace-shell .live-dot { animation: none; }
 }
+
+/* Reviews, customers and the audit log */
+.console-page { display: grid; gap: 20px; padding: 24px; }
+.console-page h1 { font-size: 22px; font-weight: 700; }
+.console-section { display: grid; min-width: 0; gap: 14px; padding: 18px 20px; }
+.console-section > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+.console-section h2 { font-size: 16px; font-weight: 600; }
+.console-section a, .console-back { color: var(--text-primary); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.console-back { justify-self: start; font-size: 14px; }
+.console-section input[type="search"] { width: min(100%, 320px); }
+.console-section button:disabled { opacity: .5; cursor: not-allowed; }
+.console-empty { color: var(--text-muted); font-size: 14px; }
+.console-result { color: var(--accent-green); font-size: 14px; font-weight: 600; }
+.console-result:empty { display: none; }
+.console-problem { color: var(--accent-red); font-size: 13px; }
+.console-tabs { display: flex; gap: 4px; }
+.console-tabs button { min-height: 36px; padding: 0 14px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text-secondary); font-size: 14px; font-weight: 600; cursor: pointer; }
+.console-tabs button[aria-pressed="true"] { border-color: var(--border-hover); color: var(--text-primary); }
+.console-table { overflow-x: auto; }
+.console-table .table-dark tbody tr { cursor: default; }
+.console-pager { display: flex; align-items: center; justify-content: flex-end; gap: 14px; font-size: 13px; }
+.console-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px 24px; }
+.console-facts dt { color: var(--text-muted); font-size: 13px; }
+.console-facts dd { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.review-list { display: grid; }
+.review-list > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px 28px; padding: 16px 0; border-top: 1px solid var(--border); }
+.review-payment { display: grid; align-content: start; gap: 6px; color: var(--text-secondary); font-size: 14px; }
+.review-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; color: var(--text-primary); font-size: 15px; }
+.review-title strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.review-id { color: var(--text-muted); font-size: 12px; }
+.review-decision { font-size: 14px; overflow-wrap: anywhere; }
+.review-form, .review-form label { display: grid; align-content: start; gap: 8px; font-size: 13px; }
+.review-form textarea { width: 100%; font-family: inherit; font-size: 14px; resize: vertical; }
+.review-form div, .voice-request div { display: flex; gap: 8px; }
+.voice-request { align-items: center; font-size: 14px; }
+.voice-request div { justify-content: flex-end; }
+@media (max-width: 760px) { .review-list > li { grid-template-columns: minmax(0, 1fr); } }

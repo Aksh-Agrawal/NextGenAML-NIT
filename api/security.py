@@ -104,6 +104,15 @@ def current_user(conn: HTTPConnection) -> User:
     return conn.state.user
 
 
+def confirm_password(user: User, password: str) -> None:
+    """Ask again before a sensitive change, so a stolen session is not enough."""
+    attempt = take_attempt({f"password:{user.id}": 5})
+    if not password_matches(user, password):
+        raise HTTPException(status_code=403, detail="The current password is wrong.")
+    with db.write() as session:
+        undo_attempt(session, attempt)
+
+
 # ── Rate limits and audit log ─────────────────────────
 def take_attempt(limits: dict[str, int], window_seconds: int = 900) -> list[int]:
     """Count one attempt against every key, or raise 429. Returns the rows, to undo on success."""

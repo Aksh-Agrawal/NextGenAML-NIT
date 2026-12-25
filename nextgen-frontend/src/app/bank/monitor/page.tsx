@@ -1,306 +1,74 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { AreaChart, Area, ResponsiveContainer, Tooltip } from 'recharts'
-import {
-  Activity, ArrowDown, Zap, Clock, Send, Loader2, ChevronDown,
-} from 'lucide-react'
-import { api } from '@/lib/api'
-import { formatAmount, getRiskFromScore, getRiskColor } from '@/lib/utils'
-import { RiskBadge, ProbabilityBar, LoadingState } from '@/components/ui'
+import { Send, Loader2 } from 'lucide-react'
+import { api, type MonitorResponse } from '@/lib/api'
+import { useLiveTransactions } from '@/lib/useLiveTransactions'
+import { getRiskFromScore, getRiskColor } from '@/lib/utils'
+import { RiskBadge, ProbabilityBar } from '@/components/ui'
+import { LiveStats } from '@/components/simulator/LiveStats'
+import { LiveTimeline } from '@/components/simulator/LiveTimeline'
 
-interface LiveEntry {
-  id: string
-  from: string
-  to: string
-  amount: number
-  timestamp: Date
-  risk: number
-  flags: string[]
-}
-
-let entryCounter = 0
-function makeId() { return `ENTRY-${++entryCounter}` }
-
+/** Every payment as the server scores it: customers' payments and simulator traffic. */
 export default function MonitorPage() {
-  const [feed, setFeed] = useState<LiveEntry[]>([])
-  const [autoScroll, setAutoScroll] = useState(true)
-  const [throughputData, setThroughputData] = useState<{ t: number; v: number }[]>([])
-  const [uptime, setUptime] = useState(0)
-  const feedRef = useRef<HTMLDivElement>(null)
-  const startTime = useRef(Date.now())
-
-  // Manual scorer form
+  const { txns, stats, connected } = useLiveTransactions()
   const [form, setForm] = useState({ sender: '', receiver: '', amount: '', currency: 'INR' })
   const [scoring, setScoring] = useState(false)
-  const [scoreResult, setScoreResult] = useState<{ risk_score: number; status: string; flags: string[]; transaction_id: string } | null>(null)
-
-  const { data: stats } = useQuery({
-    queryKey: ['monitorStats'],
-    queryFn: api.monitorStats,
-    refetchInterval: 2_000,
-    staleTime: 0,
-  })
-
-  const { data: alerts = [] } = useQuery({
-    queryKey: ['alerts', 0.5],
-    queryFn: () => api.alerts(0.5, 100),
-    refetchInterval: 5_000,
-    staleTime: 0,
-  })
-
-  // Simulate live feed from alert data
-  useEffect(() => {
-    if (alerts.length === 0) return
-    const interval = setInterval(() => {
-      const sample = alerts[Math.floor(Math.random() * alerts.length)]
-      const randomPeer = alerts[Math.floor(Math.random() * alerts.length)]
-      const amount = Math.random() * 2_000_000 + 10_000
-
-      setFeed((prev) => {
-        const entry: LiveEntry = {
-          id: makeId(),
-          from: sample.account_id,
-          to: randomPeer?.account_id ?? 'ACCT999',
-          amount,
-          timestamp: new Date(),
-          risk: sample.risk_score / 100,
-          flags: [],
-        }
-        return [entry, ...prev.slice(0, 99)]
-      })
-
-      setThroughputData((prev) => {
-        const newPt = { t: Date.now(), v: Math.random() * 5 + 1 }
-        return [...prev.slice(-30), newPt]
-      })
-    }, 1500)
-
-    return () => clearInterval(interval)
-  }, [alerts])
-
-  // Uptime counter
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setUptime(Math.floor((Date.now() - startTime.current) / 1000))
-    }, 1000)
-    return () => clearInterval(interval)
-  }, [])
-
-  // Auto scroll
-  useEffect(() => {
-    if (autoScroll && feedRef.current) {
-      feedRef.current.scrollTop = 0
-    }
-  }, [feed, autoScroll])
-
-  const formatUptime = (s: number) => {
-    const h = Math.floor(s / 3600)
-    const m = Math.floor((s % 3600) / 60)
-    const sec = s % 60
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
-  }
+  const [scoreResult, setScoreResult] = useState<MonitorResponse | null>(null)
+  const [problem, setProblem] = useState('')
 
   const handleScore = async () => {
     if (!form.sender || !form.receiver || !form.amount) return
     setScoring(true)
     setScoreResult(null)
+    setProblem('')
     try {
-      const result = await api.monitorTransaction({
+      setScoreResult(await api.monitorTransaction({
         sender_account: form.sender,
         receiver_account: form.receiver,
         amount: parseFloat(form.amount),
         currency: form.currency,
-      })
-      setScoreResult(result)
+      }))
     } catch {
-      setScoreResult({ risk_score: 0, status: 'error', flags: ['API error'], transaction_id: 'ERROR' })
+      setProblem("Couldn't score this transaction. Check the values, then try again.")
     } finally {
       setScoring(false)
     }
   }
 
-  const alertRate = stats ? (stats.total_alerts_generated / Math.max(stats.total_transactions_processed, 1)) * 100 : 0
-
   return (
     <div className="p-6 space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h1 style={{ fontSize: 22, fontWeight: 700 }}>Real-Time Monitor</h1>
+          <h1 style={{ fontSize: 22, fontWeight: 700 }}>Live monitor</h1>
           <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>
-            Live transaction stream · GNN scoring pipeline
+            Customer payments and simulator traffic, as they are scored
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <div className="live-dot" />
-          <span style={{ fontSize: 11, color: 'var(--accent-green)', fontFamily: 'JetBrains Mono, monospace', fontWeight: 600 }}>
-            INGESTING
-          </span>
-        </div>
+        <span role="status" style={{ fontSize: 13, fontWeight: 600, color: connected ? 'var(--accent-green)' : 'var(--accent-amber)' }}>
+          {connected ? 'Live' : 'Connecting…'}
+        </span>
       </div>
 
-      {/* Stats Gauges Row */}
-      <div className="grid grid-cols-4 gap-4">
-        <motion.div className="card p-4" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0 }}>
-          <div className="flex items-center gap-2 mb-3">
-            <Zap size={14} style={{ color: 'var(--accent-blue)' }} />
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Throughput</span>
-          </div>
-          <div style={{ fontSize: 24, fontWeight: 700, fontFamily: 'JetBrains Mono, monospace', color: 'var(--accent-blue)', marginBottom: 6 }}>
-            {(throughputData[throughputData.length - 1]?.v ?? 0).toFixed(1)}
-            <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-muted)', marginLeft: 4 }}>tx/s</span>
-          </div>
-          <div style={{ height: 40 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={throughputData} margin={{ top: 0, bottom: 0, left: 0, right: 0 }}>
-                <Area type="monotone" dataKey="v" stroke="var(--accent-ink)" strokeWidth={1.5} fill="var(--parchment)" fillOpacity={1} dot={false} />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </motion.div>
+      <LiveStats stats={stats} />
 
-        <motion.div className="card p-4" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 }}>
-          <div className="flex items-center gap-2 mb-3">
-            <Activity size={14} style={{ color: 'var(--accent-amber)' }} />
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Alert Rate</span>
-          </div>
-          <div style={{ fontSize: 24, fontWeight: 700, fontFamily: 'JetBrains Mono, monospace', color: 'var(--accent-amber)', marginBottom: 6 }}>
-            {alertRate.toFixed(1)}<span style={{ fontSize: 12, fontWeight: 400, marginLeft: 2 }}>%</span>
-          </div>
-          <ProbabilityBar value={alertRate / 100} height={6} />
-          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 6 }}>
-            {stats?.total_alerts_generated ?? 0} / {stats?.total_transactions_processed ?? 0} flagged
-          </div>
-        </motion.div>
-
-        <motion.div className="card p-4" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.16 }}>
-          <div className="flex items-center gap-2 mb-3">
-            <Activity size={14} style={{ color: 'var(--accent-red)' }} />
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Active Alerts</span>
-          </div>
-          <div style={{
-            fontSize: 28,
-            fontWeight: 800,
-            fontFamily: 'JetBrains Mono, monospace',
-            color: 'var(--accent-red)',
-            filter: 'drop-shadow(0 0 8px rgba(255,61,87,0.4))',
-            animation: 'glow-pulse 2s ease-in-out infinite',
-          }}>
-            {alerts.filter((a) => a.risk_score >= 75).length}
-          </div>
-          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>CRITICAL · {alerts.filter((a) => a.risk_score >= 50 && a.risk_score < 75).length} HIGH</div>
-        </motion.div>
-
-        <motion.div className="card p-4" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.24 }}>
-          <div className="flex items-center gap-2 mb-3">
-            <Clock size={14} style={{ color: 'var(--accent-green)' }} />
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Uptime</span>
-          </div>
-          <div style={{ fontSize: 22, fontWeight: 700, fontFamily: 'JetBrains Mono, monospace', color: 'var(--accent-green)', letterSpacing: 2 }}>
-            {formatUptime(uptime)}
-          </div>
-          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 6 }}>
-            Latency: {stats?.model_inference_latency_ms?.toFixed(1) ?? '—'}ms
-          </div>
-        </motion.div>
-      </div>
-
-      <div className="grid grid-cols-3 gap-4">
-        {/* Live Feed (2/3) */}
-        <motion.div
-          className="card col-span-2 flex flex-col"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3 }}
-        >
-          <div className="flex items-center justify-between px-5 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
-            <div className="flex items-center gap-2">
-              <div className="live-dot" />
-              <span style={{ fontSize: 13, fontWeight: 600 }}>Transaction Stream</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                className="btn-ghost"
-                style={{ fontSize: 11, padding: '4px 10px' }}
-                onClick={() => setAutoScroll(!autoScroll)}
-              >
-                <ChevronDown size={12} />
-                {autoScroll ? 'Auto-scroll ON' : 'Paused'}
-              </button>
-              <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'JetBrains Mono, monospace' }}>
-                {feed.length} entries
-              </span>
-            </div>
-          </div>
-
-          <div
-            ref={feedRef}
-            style={{ flex: 1, overflowY: 'auto', maxHeight: 460, fontFamily: 'JetBrains Mono, monospace' }}
-            onScroll={() => {
-              if (feedRef.current && feedRef.current.scrollTop > 20) setAutoScroll(false)
-            }}
-          >
-            {feed.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-20 gap-3">
-                <LoadingState variant="pulse" message="Waiting for transactions..." />
-              </div>
-            ) : (
-              feed.map((entry) => {
-                const level = getRiskFromScore(entry.risk * 100)
-                const color = getRiskColor(level)
-                return (
-                  <motion.div
-                    key={entry.id}
-                    initial={{ opacity: 0, y: -8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.2 }}
-                    style={{
-                      padding: '8px 16px',
-                      borderBottom: '1px solid var(--border)',
-                      borderLeft: `3px solid ${color}`,
-                      background: level === 'critical' ? 'rgba(255,61,87,0.03)' : level === 'high' ? 'rgba(255,181,71,0.02)' : 'transparent',
-                      fontSize: 11,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 12,
-                    }}
-                  >
-                    <span style={{ color: 'var(--text-muted)', minWidth: 80, fontSize: 10 }}>
-                      {entry.timestamp.toTimeString().slice(0, 8)}
-                    </span>
-                    <span style={{ color: 'var(--text-secondary)' }}>{entry.from}</span>
-                    <span style={{ color: 'var(--text-muted)' }}>→</span>
-                    <span style={{ color: 'var(--text-secondary)' }}>{entry.to}</span>
-                    <span style={{ color: 'var(--accent-amber)', marginLeft: 'auto' }}>{formatAmount(entry.amount)}</span>
-                    <RiskBadge level={level} size="sm" />
-                    <span style={{ color, fontWeight: 700, minWidth: 32 }}>{(entry.risk * 100).toFixed(0)}</span>
-                  </motion.div>
-                )
-              })
-            )}
-          </div>
-        </motion.div>
-
-        {/* Manual Scorer (1/3) */}
-        <motion.div
-          className="card p-5 flex flex-col gap-4"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.4 }}
-        >
+      <div className="grid gap-4 lg:grid-cols-3">
+        <section className="card lg:col-span-2" aria-label="Transactions">
+          <LiveTimeline txns={txns} height={480} />
+        </section>
+        <section className="card p-5 flex flex-col gap-4">
           <div>
             <h3 style={{ fontSize: 13, fontWeight: 600 }}>Manual Transaction Scorer</h3>
             <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>Score any transaction in real-time</p>
           </div>
 
           <div className="space-y-3">
-            {[
+            {([
               { label: 'Sender Account', key: 'sender', placeholder: 'ACCT001' },
               { label: 'Receiver Account', key: 'receiver', placeholder: 'ACCT002' },
               { label: 'Amount (₹)', key: 'amount', placeholder: '500000' },
-            ].map(({ label, key, placeholder }) => (
+            ] as const).map(({ label, key, placeholder }) => (
               <div key={key}>
                 <label style={{ fontSize: 10, color: 'var(--text-muted)', display: 'block', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.8px' }}>
                   {label}
@@ -309,7 +77,7 @@ export default function MonitorPage() {
                   className="input-dark"
                   style={{ width: '100%' }}
                   placeholder={placeholder}
-                  value={(form as any)[key]}
+                  value={form[key]}
                   onChange={(e) => setForm({ ...form, [key]: e.target.value })}
                 />
               </div>
@@ -345,6 +113,8 @@ export default function MonitorPage() {
               </>
             )}
           </button>
+
+          {problem && <p role="alert" className="console-problem">{problem}</p>}
 
           <AnimatePresence>
             {scoreResult && (
@@ -386,7 +156,7 @@ export default function MonitorPage() {
               </motion.div>
             )}
           </AnimatePresence>
-        </motion.div>
+        </section>
       </div>
     </div>
   )
