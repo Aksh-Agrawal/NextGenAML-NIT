@@ -1,0 +1,50 @@
+
+> nextgen-frontend@0.1.0 build
+> next build
+
+  ▲ Next.js 14.2.35
+  - Environments: .env.local
+
+   Creating an optimized production build ...
+Browserslist: caniuse-lite is outdated. Please run:
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+ ✓ Compiled successfully
+   Skipping linting
+   Checking validity of types ...
+   Collecting page data ...
+   Generating static pages (0/14) ...
+ ⚠ metadataBase property in metadata export is not set for resolving social open graph or twitter images, using "http://localhost:3000". See https://nextjs.org/docs/app/api-reference/functions/generate-metadata#metadatabase
+The width(-1) and height(-1) of chart should be greater than 0,
+       please check the style of container, or the props width(100%) and height(100%),
+       or add a minWidth(0) or minHeight(undefined) or use aspect(undefined) to control the
+       height and width.
+   Generating static pages (3/14) 
+   Generating static pages (6/14) 
+   Generating static pages (10/14) 
+ ✓ Generating static pages (14/14)
+   Finalizing page optimization ...
+   Collecting build traces ...
+
+Route (app)                              Size     First Load JS
+┌ ○ /                                    18.1 kB         150 kB
+├ ○ /_not-found                          880 B          88.5 kB
+├ ○ /alerts                              4.97 kB         162 kB
+├ ○ /behavioral                          12.9 kB         277 kB
+├ ○ /dashboard                           21.4 kB         300 kB
+├ ○ /fund-flow                           1.61 kB         187 kB
+├ ● /fund-flow/[accountId]               218 B           194 kB
+├   └ /fund-flow/demo-account
+├ ○ /monitor                             3.6 kB          243 kB
+├ ○ /patterns                            15.4 kB         289 kB
+├ ○ /sar-report                          20.3 kB         160 kB
+└ ○ /simulator                           22.4 kB         194 kB
++ First Load JS shared by all            87.6 kB
+  ├ chunks/2117-cd7c8aab10c9d36c.js      32 kB
+  ├ chunks/fd9d1056-628e7295f8b28727.js  53.6 kB
+  └ other shared chunks (total)          1.96 kB
+
+
+○  (Static)  prerendered as static content
+●  (SSG)     prerendered as static HTML (uses getStaticProps)
+
