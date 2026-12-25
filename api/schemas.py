@@ -48,15 +48,6 @@ class ReportGenerateRequest(BaseModel):
 
 
 # ── Response Models ────────────────────────────────────
-class HealthResponse(BaseModel):
-    status: str
-    version: str
-    graph_loaded: bool
-    model_loaded: bool
-    total_accounts: int
-    total_transactions: int
-
-
 class PredictionResponse(BaseModel):
     account_id: str
     fraud_probability: float

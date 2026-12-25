@@ -21,10 +21,12 @@ from loguru import logger
 import numpy as np
 
 from api.config import settings
+from api.security import live_sessions
 from graph_db.manager import GraphManager
 from ml.inference import InferenceEngine
 from ml.risk_engine import RiskEngine
 from simulator.alert_registry import AlertRegistry
+from simulator.customer_view import customer_view
 from simulator.ledger import JsonlLedger
 from simulator.loggers import alert_log, perf_log, txn_log
 from simulator.seed_accounts import WalletStore, build_seed_accounts
@@ -103,7 +105,7 @@ class SimulatorService:
         self._history_lock = threading.Lock()
         self._tx_counter = 0
         self._executor = ThreadPoolExecutor(max_workers=1)
-        self._sockets: set = set()
+        self._sockets: dict = {}            # websocket -> its LoginSession
         self.stream = StreamEngine(self, self._executor)
 
         self._high_risk: dict[str, bool] = {}
@@ -112,29 +114,33 @@ class SimulatorService:
         self._high_risk_lock = threading.Lock()
 
     # ── WebSocket connection registry ──────────────────
-    def register_socket(self, websocket) -> None:
-        self._sockets.add(websocket)
+    def register_socket(self, websocket, login) -> None:
+        self._sockets[websocket] = login
 
     def unregister_socket(self, websocket) -> None:
-        self._sockets.discard(websocket)
+        self._sockets.pop(websocket, None)
 
     async def broadcast(self, envelope: dict) -> None:
-        """Push a JSON envelope to every connected websocket (best-effort)."""
+        """Bank staff get the whole envelope; customers get a safe view of their own payments."""
         if not self._sockets:
             return
-        data = json.dumps(self._json_safe(envelope), default=str)
-        dead: list = []
+        envelope = self._json_safe(envelope)
+        everything = json.dumps(envelope, default=str)
+        live = live_sessions({login.token_hash for login in self._sockets.values()})
 
-        async def send(ws) -> None:
+        async def send(ws, login) -> None:
             try:
-                await ws.send_text(data)
+                if login.token_hash not in live:
+                    self.unregister_socket(ws)
+                    await ws.close(code=1008)
+                elif login.user.role == "bank_admin":
+                    await ws.send_text(everything)
+                elif view := customer_view(envelope["transaction"], login.user.account_id, self.wallet):
+                    await ws.send_json({"type": "PAYMENT", "payment": view})
             except Exception:
-                dead.append(ws)
+                self.unregister_socket(ws)
 
-        await asyncio.gather(*[send(ws) for ws in list(self._sockets)],
-                             return_exceptions=True)
-        for ws in dead:
-            self._sockets.discard(ws)
+        await asyncio.gather(*[send(ws, login) for ws, login in list(self._sockets.items())])
 
     # ── Public API ─────────────────────────────────────
     def accounts(self) -> list[dict]:
@@ -367,8 +373,8 @@ class SimulatorService:
             alert = self._create_transaction_alert(
                 tx, tx_risk, reason="Manual review required before settlement"
             )
-        elif settings.VOICE_AUTH_ENABLED and (
-            require_voice or tx_risk["score"] >= settings.VOICE_AUTH_THRESHOLD
+        elif require_voice or (
+            settings.VOICE_AUTH_ENABLED and tx_risk["score"] >= settings.VOICE_AUTH_THRESHOLD
         ):
             flagged = tx_risk["score"] >= settings.VOICE_AUTH_THRESHOLD
             tx["status"] = "pending_voice_confirmation"
@@ -381,7 +387,6 @@ class SimulatorService:
             if self.voice_auth_service is not None:
                 confirmation = self.voice_auth_service.hold_transaction(tx, tx_risk, flagged=flagged)
                 tx["confirmation_id"] = confirmation.confirmation_id
-                tx["voice_call_sid"] = confirmation.call_sid
                 tx["voice_prompt"] = confirmation.prompt
         else:
             if not self.wallet.debit(sender, amount):
@@ -583,7 +588,6 @@ class SimulatorService:
             "voice_status": tx.get("voice_status"),
             "voice_outcome": tx.get("voice_outcome"),
             "voice_notes": tx.get("voice_notes"),
-            "voice_call_sid": tx.get("voice_call_sid"),
             "voice_prompt": tx.get("voice_prompt"),
             "voice_transcript": tx.get("voice_transcript", []),
             "risk_score": tx_risk["score"],
@@ -616,7 +620,6 @@ class SimulatorService:
                 "voice_status": tx.get("voice_status"),
                 "voice_outcome": tx.get("voice_outcome"),
                 "voice_notes": tx.get("voice_notes"),
-                "voice_call_sid": tx.get("voice_call_sid"),
                 "voice_prompt": tx.get("voice_prompt"),
                 "voice_transcript": tx.get("voice_transcript", []),
             },

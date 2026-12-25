@@ -9,6 +9,16 @@ load_dotenv(BASE_DIR / ".env")
 
 
 class Settings:
+    # Render sets RENDER itself, so a deployed app is never treated as local.
+    IS_PRODUCTION: bool = os.getenv("APP_ENV", "") == "production" or "RENDER" in os.environ
+
+    # --- Accounts, sessions and money ---
+    DATABASE_PATH: Path = Path(os.getenv("DATABASE_PATH", str(BASE_DIR / "data" / "nextgen.db")))
+    SESSION_HOURS: int = int(os.getenv("SESSION_HOURS", "8"))
+    API_DOCS: bool = not IS_PRODUCTION and os.getenv("API_DOCS", "false").strip().lower() in (
+        "1", "true", "yes", "on",
+    )
+
     # --- Memgraph ---
     MEMGRAPH_HOST: str = os.getenv("MEMGRAPH_HOST", "127.0.0.1")
     MEMGRAPH_PORT: int = int(os.getenv("MEMGRAPH_PORT", "7687"))
@@ -16,7 +26,6 @@ class Settings:
     # --- FastAPI ---
     API_HOST: str = os.getenv("API_HOST", "0.0.0.0")
     API_PORT: int = int(os.getenv("API_PORT", "8089"))
-    API_SECRET_TOKEN: str = os.getenv("API_SECRET_TOKEN", "changeme_in_production")
 
     # --- GNN Model ---
     GNN_MODEL_TYPE: str = os.getenv("GNN_MODEL_TYPE", "graphsage")
@@ -45,23 +54,15 @@ class Settings:
     GROK_API_KEY: str = os.getenv("GROK_API_KEY", "")
     VOICE_AUTH_LLM_PROVIDER: str = os.getenv("VOICE_AUTH_LLM_PROVIDER", "gemini")
 
-    # --- Sarvam / Twilio Voice Authentication ---
+    # --- Voice confirmation ---
     VOICE_AUTH_ENABLED: bool = os.getenv("VOICE_AUTH_ENABLED", "true").strip().lower() in (
-        "1", "true", "yes", "on",
-    )
-    VOICE_AUTH_MOCK_MODE: bool = os.getenv("VOICE_AUTH_MOCK_MODE", "true").strip().lower() in (
         "1", "true", "yes", "on",
     )
     VOICE_AUTH_THRESHOLD: float = float(os.getenv("VOICE_AUTH_THRESHOLD", "60"))
     VOICE_AUTH_MANUAL_REVIEW_THRESHOLD: float = float(
         os.getenv("VOICE_AUTH_MANUAL_REVIEW_THRESHOLD", "80")
     )
-    VOICE_AUTH_RETRY_SECONDS: int = int(os.getenv("VOICE_AUTH_RETRY_SECONDS", "300"))
-    VOICE_AUTH_LANGUAGE: str = os.getenv("VOICE_AUTH_LANGUAGE", "hi-IN,en-IN")
     # Voice matching (CAM++ via sherpa-onnx). See scripts/setup_voice_match.py.
-    VOICE_MATCH_ALL_PAYMENTS: bool = os.getenv("VOICE_MATCH_ALL_PAYMENTS", "true").strip().lower() in (
-        "1", "true", "yes", "on",
-    )
     VOICE_MATCH_MODEL_PATH: Path = Path(os.getenv(
         "VOICE_MATCH_MODEL_PATH",
         str(BASE_DIR / "models" / "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"),
@@ -77,10 +78,6 @@ class Settings:
         SARVAM_TTS_MODEL = "bulbul:v4-flash"
     SARVAM_TTS_SPEAKER: str = os.getenv("SARVAM_TTS_SPEAKER", "")
     SARVAM_STT_MODEL: str = os.getenv("SARVAM_STT_MODEL", "saaras:v4")
-    TWILIO_ACCOUNT_SID: str = os.getenv("TWILIO_ACCOUNT_SID", "")
-    TWILIO_AUTH_TOKEN: str = os.getenv("TWILIO_AUTH_TOKEN", "")
-    TWILIO_PHONE_NUMBER: str = os.getenv("TWILIO_PHONE_NUMBER", "")
-    TWILIO_PUBLIC_BASE_URL: str = os.getenv("TWILIO_PUBLIC_BASE_URL", "")
 
     # --- Transaction Simulator ---
     SIMULATOR_REPLAY_LEDGER: bool = os.getenv("SIMULATOR_REPLAY_LEDGER", "false").strip().lower() in (
@@ -95,10 +92,7 @@ class Settings:
         origin.strip()
         for origin in os.getenv(
             "FRONTEND_ORIGINS",
-            "http://localhost:5173,http://localhost:5174,http://localhost:3000,"
-            "http://localhost:3001,http://127.0.0.1:5173,http://127.0.0.1:3000,"
-            "https://nextaml-iim.onrender.com,https://nextgenaml.onrender.com,"
-            "https://nextgenaml-1.onrender.com",
+            "http://localhost:3000,http://127.0.0.1:3000",
         ).split(",")
         if origin.strip()
     ]

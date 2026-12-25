@@ -9,9 +9,7 @@ import random
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 from loguru import logger
 
-from api.config import settings
 from api.schemas import (
-    SimulatorPayRequest,
     SimulatorSimulateRequest,
     SimulatorStreamRequest,
     SimulatorPresetRequest,
@@ -32,22 +30,6 @@ def _service():
 def list_accounts():
     """Dummy UPI accounts with live wallet balances."""
     return _service().accounts()
-
-
-@router.post("/pay")
-async def pay(req: SimulatorPayRequest):
-    """Execute one dummy UPI payment and broadcast it live."""
-    service = _service()
-    try:
-        tx = service.prepare_payment(req)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    if settings.VOICE_AUTH_ENABLED and settings.VOICE_MATCH_ALL_PAYMENTS:
-        voice = service.voice_auth_service
-        if voice is None or not voice.matcher.is_enrolled(tx["sender"]):
-            raise HTTPException(status_code=409, detail=f"Enrol {tx['sender']}'s voice before paying from this account.")
-        tx["require_voice"] = True
-    return await service.publish(tx)
 
 
 @router.post("/simulate")
@@ -127,10 +109,10 @@ def get_presets():
 
 @ws_router.websocket("/ws/live")
 async def ws_live(websocket: WebSocket):
-    """Push channel broadcasting NEW_TRANSACTION envelopes to all clients."""
+    """Push channel. What each connection receives is decided in SimulatorService.broadcast."""
     service = _service()
     await websocket.accept()
-    service.register_socket(websocket)
+    service.register_socket(websocket, websocket.state.login)
     logger.info("Simulator websocket client connected")
     try:
         while True:

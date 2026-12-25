@@ -6,9 +6,12 @@ atomically; a payment that would overdraft is rejected by ``debit``.
 """
 
 from __future__ import annotations
+import re
 import threading
 import time
 from dataclasses import dataclass
+
+from api.models import Account
 
 # (account_id, name, mobile, upi_id, balance, base_risk)
 SEED_ACCOUNTS_DATA = [
@@ -18,14 +21,30 @@ SEED_ACCOUNTS_DATA = [
     ("NEHA", "Neha", "9876543213", "neha@demo", 48_500, 0.10),
     ("AMAN", "Aman", "9876543214", "aman@demo", 90_000, 0.25),
     ("RIYA", "Riya", "9876543215", "riya@demo", 33_000, 0.10),
-    ("VIKAS", "Vikas", "9876543216", "vikas@demo", 210_000, 0.30),
+    ("VIKAS", "Vikas", "9876543216", "vikas@demo", 150_000_000, 0.76),
     ("SONIA", "Sonia", "9876543217", "sonia@demo", 56_750, 0.15),
-    ("JAY", "Jay", "+917647988651", "jay@demo", 110_000_000_000, 0.78),
-    ("AKSH", "Aksh", "+917647988651", "aksh@demo", 150_000_000, 0.76),
-    ("PRATYUSH", "Pratyush", "+919876543220", "pratyush@demo", 95_000, 0.14),
+    ("JAY", "Jay", "9876543218", "jay@demo", 110_000_000_000, 0.78),
+    ("AKSH", "Aksh", "7647988651", "aksh@demo", 100_000, 0.15),
+    ("PRATYUSH", "Pratyush", "9876543220", "pratyush@demo", 95_000, 0.14),
 ]
 
 CITIES = ["Mumbai", "Delhi", "Bengaluru", "Pune", "Hyderabad", "Chennai"]
+
+
+def normalize_mobile(value: str) -> str:
+    """Ten digits, whether typed with +91, a leading zero, spaces or dashes."""
+    digits = re.sub(r"\D", "", value)
+    return re.sub(r"^(91|0)(?=\d{10}$)", "", digits)
+
+
+def ensure_accounts(session) -> None:
+    """Add any built-in account that is missing. Existing ones are never changed."""
+    for acc in build_seed_accounts():
+        if session.get(Account, acc.account_id) is None:
+            session.add(Account(
+                account_id=acc.account_id, name=acc.name, mobile=acc.mobile, upi_id=acc.upi_id,
+                balance_paise=acc.balance * 100, base_risk=acc.base_risk, city=acc.city, avatar_color=acc.avatar_color,
+            ))
 
 
 @dataclass
@@ -89,7 +108,7 @@ class WalletStore:
             acc = self._accounts.get(str(account_id).upper())
             return acc.account_id if acc else None
         if mobile is not None:
-            acc = self._by_mobile.get(str(mobile))
+            acc = self._by_mobile.get(normalize_mobile(str(mobile)))
             return acc.account_id if acc else None
         if upi_id is not None:
             acc = self._by_upi.get(str(upi_id).lower())

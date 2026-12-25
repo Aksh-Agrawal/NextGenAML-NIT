@@ -134,3 +134,6 @@ build/
 # Voice matching
 /models/
 /data/voiceprints.db*
+
+# Accounts, sessions and money
+/data/nextgen.db*

@@ -7,6 +7,7 @@ the real CAM++ model separates people.
 
 import asyncio
 import io
+import json
 import time
 import wave
 from concurrent.futures import ThreadPoolExecutor
@@ -14,15 +15,10 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pytest
 from cryptography.fernet import Fernet
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from api.config import settings
-from api.routers import simulator, voice_auth
 from api.speaker_verification import RecordingRejected, SpeakerVerifier, VoiceMatchUnavailable, keep_speech
 from api.voice_auth_service import VoiceAuthService
-
-TOKEN = {"x-operator-token": "operator-secret"}
 
 
 class FrequencyExtractor:
@@ -71,107 +67,165 @@ def matcher(tmp_path, monkeypatch):
 
 
 @pytest.fixture()
-def app(service, matcher, monkeypatch):
+def rahul(app, service, matcher, sign_in_as, monkeypatch):
+    """Rahul, signed in, before voice KYC."""
     for name, value in {
         "VOICE_AUTH_ENABLED": True, "VOICE_AUTH_THRESHOLD": 60, "VOICE_AUTH_MANUAL_REVIEW_THRESHOLD": 80,
-        "VOICE_MATCH_ALL_PAYMENTS": True, "VOICE_MATCH_THRESHOLD": 0.6, "VOICE_MATCH_MAX_ATTEMPTS": 3,
-        "API_SECRET_TOKEN": "operator-secret", "SARVAM_API_KEY": "test-key",
+        "VOICE_MATCH_THRESHOLD": 0.6, "VOICE_MATCH_MAX_ATTEMPTS": 3,
     }.items():
         monkeypatch.setattr(settings, name, value)
-    voice = VoiceAuthService(settings, service, matcher)
-    service.voice_auth_service = voice
+    service.voice_auth_service.matcher = matcher
+    service.voice_auth_service.sarvam.api_key = "test-key"
     monkeypatch.setattr(service, "_evaluate_transaction_risk", lambda tx, scores: {
         "score": 10.0, "level": "low", "flags": [], "reason": "Normal transaction"})
-    monkeypatch.setattr(voice_auth, "_voice", lambda: voice)
-    monkeypatch.setattr(simulator, "_service", lambda: service)
-    api = FastAPI()
-    api.include_router(voice_auth.router)
-    api.include_router(simulator.router)
-    with TestClient(api) as client:
-        yield client, voice, service
+    return sign_in_as("RAHUL", kyc_status="pending")
 
 
-def enroll(client, account="RAHUL", pitch=OWNER, seconds=60, headers=TOKEN, consent="true"):
-    return client.post(f"/voice/enrollments/{account}", headers=headers, data={"consent": consent},
+def enroll(client, pitch=OWNER, seconds=60, consent="true"):
+    return client.post("/api/customer/kyc/voice", data={"consent": consent},
                        files={"audio": ("kyc.wav", wav(tone(pitch, seconds)), "audio/wav")})
 
 
-def pay(client):
-    return client.post("/simulator/pay", json={"sender": "RAHUL", "receiver": "PRIYA", "amount": 500})
+def pay(client, to="priya@demo", **extra):
+    return client.post("/api/customer/payments", json={"to": to, "amount_paise": 500_00, **extra})
 
 
-def speak(client, voice, monkeypatch, confirmation_id, pitch, words=None, challenge=True):
-    phrase = client.post(f"/voice/pending/{confirmation_id}/challenge").json()["phrase"] if challenge else ""
+def speak(client, service, monkeypatch, confirmation_id, pitch, words=None, challenge=True):
+    path = f"/api/customer/payments/{confirmation_id}"
+    phrase = client.post(f"{path}/challenge").json()["phrase"] if challenge else ""
 
     async def transcribe(*args, **kwargs):
         return phrase if words is None else words
 
-    monkeypatch.setattr(voice.sarvam, "speech_to_text", transcribe)
-    return client.post(f"/voice/pending/{confirmation_id}/verify",
-                       files={"audio": ("r.wav", wav(tone(pitch, 4)), "audio/wav")})
+    monkeypatch.setattr(service.voice_auth_service.sarvam, "speech_to_text", transcribe)
+    return client.post(f"{path}/verify", files={"audio": ("r.wav", wav(tone(pitch, 4)), "audio/wav")})
 
 
-def test_payment_needs_an_enrolled_matching_voice(app, monkeypatch):
-    client, voice, service = app
+def test_payment_needs_kyc_then_a_matching_voice(rahul, service, monkeypatch):
     before = service.wallet.get_balance("RAHUL")
-    assert pay(client).status_code == 409
-    assert enroll(client).status_code == 200
+    assert pay(rahul).status_code == 403
+    assert enroll(rahul).json()["kyc_status"] == "active"
 
-    held = pay(client).json()
-    assert held["transaction"]["status"] == "pending_voice_confirmation"
-    assert held["alert"] is None
-    assert "money laundering" not in held["transaction"]["voice_prompt"]
+    held = pay(rahul).json()
+    assert held["status"] == "awaiting_voice"
     assert service.wallet.get_balance("RAHUL") == before
 
-    result = speak(client, voice, monkeypatch, held["transaction"]["confirmation_id"], OWNER).json()
-    assert result["status"] == "approved" and result["score"] > 0.9
-    assert result["envelope"]["transaction"]["status"] == "success"
-    assert result["envelope"]["tx_risk"]["score"] == 10.0
+    result = speak(rahul, service, monkeypatch, held["confirmation_id"], OWNER).json()
+    assert result["status"] == "approved"
+    assert result["payment"]["status"] == "success"
     assert service.wallet.get_balance("RAHUL") == before - 500
 
 
-def test_wrong_voice_is_stopped_after_three_attempts(app, monkeypatch):
-    client, voice, service = app
-    enroll(client)
+def test_voice_is_required_even_when_risk_checks_are_switched_off(rahul, service, monkeypatch):
+    enroll(rahul)
+    monkeypatch.setattr(settings, "VOICE_AUTH_ENABLED", False)
+    assert pay(rahul).json()["status"] == "awaiting_voice"
+
+
+def test_wrong_voice_is_stopped_after_three_attempts(rahul, service, monkeypatch):
+    enroll(rahul)
     before = service.wallet.get_balance("RAHUL")
-    cid = pay(client).json()["transaction"]["confirmation_id"]
-    statuses = [speak(client, voice, monkeypatch, cid, STRANGER).json()["status"] for _ in range(3)]
+    cid = pay(rahul).json()["confirmation_id"]
+    statuses = [speak(rahul, service, monkeypatch, cid, STRANGER).json()["status"] for _ in range(3)]
     assert statuses == ["mismatch", "mismatch", "stopped"]
     assert service.wallet.get_balance("RAHUL") == before
-    assert client.post(f"/voice/pending/{cid}/challenge").status_code == 409
+    assert rahul.post(f"/api/customer/payments/{cid}/challenge").status_code == 409
     record = service.history()["items"][0]
     assert record["failure_reason"] == "Voice did not match the account holder"
     assert record["status"] == "withdrawn"
 
 
-def test_another_enrolled_customer_cannot_approve(app, monkeypatch):
-    client, voice, _ = app
-    enroll(client)
-    enroll(client, account="PRIYA", pitch=STRANGER)
-    cid = pay(client).json()["transaction"]["confirmation_id"]
-    assert speak(client, voice, monkeypatch, cid, STRANGER).json()["status"] == "mismatch"
+def test_customer_b_cannot_touch_customer_a(rahul, service, sign_in_as, monkeypatch):
+    enroll(rahul)
+    cid = pay(rahul).json()["confirmation_id"]
+    priya = sign_in_as("PRIYA", kyc_status="pending")
+    enroll(priya, pitch=STRANGER)
+    path = f"/api/customer/payments/{cid}"
+    files = {"audio": ("r.wav", wav(tone(STRANGER, 4)), "audio/wav")}
+    replies = [priya.get(f"{path}/audio"), priya.post(f"{path}/challenge"),
+               priya.post(f"{path}/verify", files=files), priya.post(f"{path}/cancel")]
+    assert [r.status_code for r in replies] == [404] * 4
+    assert service.voice_auth_service.get(cid)["outcome"] is None
 
 
-def test_sentence_is_required_single_use_and_expires(app, monkeypatch):
-    client, voice, service = app
-    enroll(client)
+def test_the_browser_cannot_choose_the_payer(rahul):
+    enroll(rahul)
+    assert pay(rahul, sender="PRIYA").status_code == 422
+
+
+@pytest.mark.parametrize("amount", [0, -100, 0.5, "500", 10**15])
+def test_bad_amounts_are_refused(rahul, amount):
+    assert rahul.post("/api/customer/payments", json={"to": "priya@demo", "amount_paise": amount}).status_code == 422
+
+
+def test_payee_is_found_however_the_mobile_is_typed(rahul):
+    enroll(rahul)
+    for mobile in ("9876543211", "+91 98765 43211", "09876543211"):
+        assert pay(rahul, to=mobile).json()["counterparty"]["name"] == "Priya"
+
+
+def test_live_feed_is_private_and_carries_no_risk_data(rahul, service, sign_in_as, bank, monkeypatch):
+    enroll(rahul)
+    priya, neha = sign_in_as("PRIYA"), sign_in_as("NEHA")
+    with rahul.websocket_connect("/ws/live") as mine, priya.websocket_connect("/ws/live") as receiver, \
+            neha.websocket_connect("/ws/live") as other:
+        cid = pay(rahul).json()["confirmation_id"]
+        assert mine.receive_json()["payment"]["status"] == "awaiting_voice"
+        speak(rahul, service, monkeypatch, cid, OWNER)
+        done = mine.receive_json()
+        assert done["payment"]["status"] == "success"
+        assert set(done["payment"]) == {"transaction_id", "direction", "counterparty", "amount_paise", "remark",
+                                        "timestamp", "status", "message", "confirmation_id"}
+        # Priya's first event is the settled payment: she never hears about the held one.
+        assert receiver.receive_json()["payment"]["status"] == "success"
+        other.send_text("ping")
+        assert other.receive_json() == {"type": "PONG"}
+
+
+def test_live_feed_stops_after_sign_out(rahul, service):
+    enroll(rahul)
+    with rahul.websocket_connect("/ws/live") as ws:
+        rahul.post("/api/auth/sign-out")
+        asyncio.run(service.publish({"sender": "RAHUL", "receiver": "PRIYA", "amount": 10}))
+        assert ws.receive()["type"] == "websocket.close"
+
+
+def test_review_is_described_neutrally(rahul, service, monkeypatch):
+    enroll(rahul)
+    monkeypatch.setattr(service, "_evaluate_transaction_risk", lambda tx, scores: {
+        "score": 95.0, "level": "critical", "flags": ["layering"], "reason": "High risk transaction"})
+    reply = pay(rahul)
+    assert reply.json()["message"] == "This payment is being reviewed by your bank."
+    assert not [word for word in ("risk", "fraud", "layering", "critical", "launder", "suspicious", "analyst")
+                if word in reply.text.lower()]
+
+
+def test_sentence_is_required_single_use_and_expires(rahul, service, monkeypatch):
+    voice = service.voice_auth_service
+    enroll(rahul)
     before = service.wallet.get_balance("RAHUL")
-    cid = pay(client).json()["transaction"]["confirmation_id"]
-    assert speak(client, voice, monkeypatch, cid, OWNER, words="yes confirm").json()["status"] == "retry"
-    assert speak(client, voice, monkeypatch, cid, OWNER, challenge=False).json()["status"] == "retry"
+    cid = pay(rahul).json()["confirmation_id"]
+    assert speak(rahul, service, monkeypatch, cid, OWNER, words="yes confirm").json()["status"] == "retry"
+    assert speak(rahul, service, monkeypatch, cid, OWNER, challenge=False).json()["status"] == "retry"
     voice.new_challenge(cid)
     code, _ = voice._challenges[cid]
     voice._challenges[cid] = (code, time.monotonic() - 1)
-    assert "expired" in speak(client, voice, monkeypatch, cid, OWNER, challenge=False).json()["message"]
+    assert "expired" in speak(rahul, service, monkeypatch, cid, OWNER, challenge=False).json()["message"]
     assert service.wallet.get_balance("RAHUL") == before
-    assert speak(client, voice, monkeypatch, cid, OWNER, words="Cancel.").json()["status"] == "cancelled"
+    assert speak(rahul, service, monkeypatch, cid, OWNER, words="Cancel.").json()["status"] == "cancelled"
 
 
-def test_simultaneous_responses_settle_once(app, monkeypatch):
-    client, voice, service = app
-    enroll(client)
+def test_customer_can_cancel(rahul, service):
+    enroll(rahul)
+    cid = pay(rahul).json()["confirmation_id"]
+    assert rahul.post(f"/api/customer/payments/{cid}/cancel").json()["status"] == "cancelled"
+
+
+def test_simultaneous_responses_settle_once(rahul, service, monkeypatch):
+    voice = service.voice_auth_service
+    enroll(rahul)
     before = service.wallet.get_balance("RAHUL")
-    cid = pay(client).json()["transaction"]["confirmation_id"]
+    cid = pay(rahul).json()["confirmation_id"]
     phrase = voice.new_challenge(cid)["phrase"]
 
     async def transcribe(*args, **kwargs):
@@ -181,25 +235,25 @@ def test_simultaneous_responses_settle_once(app, monkeypatch):
     monkeypatch.setattr(voice.sarvam, "speech_to_text", transcribe)
     files = {"audio": ("r.wav", wav(tone(OWNER, 4)), "audio/wav")}
     with ThreadPoolExecutor(4) as pool:
-        replies = list(pool.map(lambda _: client.post(f"/voice/pending/{cid}/verify", files=files), range(4)))
+        replies = list(pool.map(
+            lambda _: rahul.post(f"/api/customer/payments/{cid}/verify", files=files), range(4)))
     assert sum(r.status_code == 200 and r.json()["status"] == "approved" for r in replies) == 1
     assert service.wallet.get_balance("RAHUL") == before - 500
 
 
-def test_enrolment_is_guarded(app, monkeypatch):
-    client, _, _ = app
-    assert enroll(client, headers={}).status_code == 401
-    assert enroll(client, consent="false").status_code == 422
-    assert enroll(client, account="NOBODY").status_code == 404
-    assert enroll(client, seconds=20).status_code == 422
-    monkeypatch.setattr(settings, "API_SECRET_TOKEN", "changeme_in_production")
-    assert enroll(client, headers={"x-operator-token": "changeme_in_production"}).status_code == 503
-    monkeypatch.setattr(settings, "API_SECRET_TOKEN", "operator-secret")
-    assert enroll(client).status_code == 200
-    assert [a["account_id"] for a in client.get("/voice/enrollments").json()["accounts"]] == ["RAHUL"]
-    assert client.delete("/voice/enrollments/RAHUL").status_code == 401
-    assert client.delete("/voice/enrollments/RAHUL", headers=TOKEN).status_code == 200
-    assert pay(client).status_code == 409
+def test_enrolment_needs_consent_and_speech_and_happens_once(rahul, matcher):
+    assert enroll(rahul, consent="false").status_code == 422
+    assert enroll(rahul, seconds=20).status_code == 422
+    assert enroll(rahul).status_code == 200
+    assert [a["account_id"] for a in matcher.list_enrolled()] == ["RAHUL"]
+    assert enroll(rahul, pitch=STRANGER).status_code == 409
+
+
+def test_setup_problems_are_not_explained_to_customers(rahul, monkeypatch):
+    monkeypatch.setattr(settings, "VOICEPRINT_KEY", "")
+    reply = enroll(rahul)
+    assert reply.status_code == 503
+    assert "VOICEPRINT_KEY" not in reply.text
 
 
 def test_recording_with_two_people_is_rejected(matcher):
@@ -246,3 +300,18 @@ def test_silence_is_removed():
 ])
 def test_phrase_matching(heard, ok):
     assert VoiceAuthService.phrase_matches(heard, "4827") is ok
+
+
+def test_unreadable_speech_service_reply_is_not_shown(rahul, service, monkeypatch):
+    enroll(rahul)
+    cid = pay(rahul).json()["confirmation_id"]
+
+    async def broken(*args, **kwargs):
+        raise json.JSONDecodeError("Expecting value", "<html>", 0)
+
+    monkeypatch.setattr(service.voice_auth_service.sarvam, "speech_to_text", broken)
+    rahul.post(f"/api/customer/payments/{cid}/challenge")
+    reply = rahul.post(f"/api/customer/payments/{cid}/verify",
+                       files={"audio": ("r.wav", wav(tone(OWNER, 4)), "audio/wav")})
+    assert reply.status_code == 503
+    assert "Expecting" not in reply.text

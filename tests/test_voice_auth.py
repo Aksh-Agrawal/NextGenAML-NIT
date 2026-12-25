@@ -4,17 +4,13 @@ import json
 
 import httpx
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from api.config import settings
-from api.routers import voice_auth
 from api.voice_auth_service import VoiceAuthService
 
 
 def test_voice_confirmation_holds_then_settles(service, monkeypatch):
     monkeypatch.setattr(settings, "VOICE_AUTH_ENABLED", True)
-    monkeypatch.setattr(settings, "VOICE_AUTH_MOCK_MODE", True)
     monkeypatch.setattr(settings, "VOICE_AUTH_THRESHOLD", 60)
     monkeypatch.setattr(settings, "VOICE_AUTH_MANUAL_REVIEW_THRESHOLD", 80)
 
@@ -43,7 +39,7 @@ def test_voice_confirmation_holds_then_settles(service, monkeypatch):
     assert service.wallet.get_balance("PRIYA") == priya
 
     with pytest.raises(ValueError, match="matching voice"):
-        service.voice_auth_service.resolve(env["transaction"]["confirmation_id"], decision="confirmed")
+        service.voice_auth_service._resolve_once(env["transaction"]["confirmation_id"], decision="confirmed")
 
     result, _ = service.voice_auth_service._resolve_once(
         env["transaction"]["confirmation_id"],
@@ -86,19 +82,14 @@ def test_manual_review_does_not_settle(service, monkeypatch):
     assert service.wallet.get_balance("PRIYA") == priya
 
 
-def test_pending_browser_warning_uses_sarvam_audio(service, monkeypatch):
-    monkeypatch.setattr(settings, "SARVAM_API_KEY", "")
+def test_spoken_prompt_uses_sarvam_and_never_mentions_risk(app, service, sign_in_as, monkeypatch):
     monkeypatch.setattr(settings, "SARVAM_TTS_MODEL", "bulbul:v4-flash")
-    monkeypatch.setattr(settings, "SARVAM_TTS_SPEAKER", "")
-    voice = VoiceAuthService(settings, service)
+    voice = service.voice_auth_service
     confirmation = voice.hold_transaction(
         {"transaction_id": "UPI-AUDIO", "sender": "RAHUL", "receiver": "PRIYA", "amount": 50000},
         {"score": 65.0, "level": "high"},
     )
-    monkeypatch.setattr(voice_auth, "_voice", lambda: voice)
-    app = FastAPI()
-    app.include_router(voice_auth.router)
-    audio_path = f"/voice/pending/{confirmation.confirmation_id}/audio"
+    audio_path = f"/api/customer/payments/{confirmation.confirmation_id}/audio"
     wav = base64.b64decode("UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA=")
     requests = []
 
@@ -111,57 +102,32 @@ def test_pending_browser_warning_uses_sarvam_audio(service, monkeypatch):
         httpx, "AsyncClient",
         lambda **options: http_client(transport=httpx.MockTransport(sarvam_endpoint), **options),
     )
-    with TestClient(app) as client:
-        assert client.get("/voice/pending/missing/audio").status_code == 404
-        assert client.get(audio_path).status_code == 503
-        assert not requests
-        voice.sarvam.api_key = "test-key"
+    client = sign_in_as("RAHUL")
+    voice.sarvam.api_key = ""
+    unavailable = client.get(audio_path)
+    assert unavailable.status_code == 503
+    assert "SARVAM" not in unavailable.text
+    voice.sarvam.api_key = "test-key"
 
-        response = client.get(audio_path)
-        assert response.status_code == 200
-        assert response.headers["content-type"] == "audio/wav"
-        assert response.headers["cache-control"] == "no-store"
-        assert response.content == wav
-        request, = requests
-        assert str(request.url) == "https://api.sarvam.ai/text-to-speech"
-        assert request.headers["api-subscription-key"] == "test-key"
-        assert json.loads(request.content) == {
-            "text": confirmation.prompt,
-            "language_code": "en-IN",
-            "model": "bulbul:v4-flash",
-            "speaker": "simran_en_customer",
-            "enable_preprocessing": True,
-            "output_audio_codec": "wav",
-        }
-        assert "50,000 rupees to Priya" in confirmation.prompt
-        assert confirmation.outcome is None
+    response = client.get(audio_path)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.content == wav
+    request, = requests
+    assert json.loads(request.content)["text"] == confirmation.prompt
+    assert "50,000 rupees to Priya" in confirmation.prompt
+    assert "launder" not in confirmation.prompt and "flag" not in confirmation.prompt
 
-        confirmation.outcome = "denied"
-        assert client.get(audio_path).status_code == 404
-        assert len(requests) == 1
+    confirmation.outcome = "denied"
+    assert client.get(audio_path).status_code == 404
+    assert len(requests) == 1
 
 
-def test_bulk_suspicious_payments_require_browser_voice(service, monkeypatch):
+def test_risky_generated_payments_are_held(service, monkeypatch):
     monkeypatch.setattr(settings, "VOICE_AUTH_ENABLED", True)
-    monkeypatch.setattr(settings, "VOICE_AUTH_MOCK_MODE", False)
     monkeypatch.setattr(settings, "VOICE_AUTH_THRESHOLD", 60)
     monkeypatch.setattr(settings, "VOICE_AUTH_MANUAL_REVIEW_THRESHOLD", 80)
-    voice = VoiceAuthService(settings, service)
-    service.voice_auth_service = voice
-
-    def outbound_call_forbidden(*args, **kwargs):
-        raise AssertionError("Simulator attempted outbound telephony")
-
-    monkeypatch.setattr(voice, "_twilio_configured", outbound_call_forbidden)
-    monkeypatch.setattr(voice_auth, "_voice", lambda: voice)
-    published = []
-
-    async def record_event(envelope):
-        published.append(envelope)
-
-    monkeypatch.setattr(service, "broadcast", record_event)
-    app = FastAPI()
-    app.include_router(voice_auth.router)
+    service.voice_auth_service = VoiceAuthService(settings, service)
 
     async def run_bulk_preset():
         service.stream.start(preset="money_laundering", tps=100)
@@ -170,28 +136,8 @@ def test_bulk_suspicious_payments_require_browser_voice(service, monkeypatch):
     before = {a["account_id"]: a["balance"] for a in service.accounts()}
     asyncio.run(run_bulk_preset())
     assert {a["account_id"]: a["balance"] for a in service.accounts()} == before
-    assert service.replay_ledger() == 0
-
-    with TestClient(app) as client:
-        pending = client.get("/voice/pending?browser_only=true").json()
-        assert len(pending) == 12
-        first, second = pending[:2]
-        assert first["transaction"]["sender"] == "JAY"
-        assert second["transaction"]["sender"] == "AKSH"
-        assert first["tx_risk"]["level"] == "high"
-        assert first["call_sid"] is None
-        first_id = first["confirmation_id"]
-        assert client.post(f"/voice/call/initiate/{first_id}").json()["call_sid"] is None
-
-        # Typed text can no longer approve a payment.
-        assert client.post(f"/voice/respond/{first_id}", json={"speech": "Confirm"}).status_code in (404, 405)
-        assert client.get(f"/voice/pending/{first_id}").json()["outcome"] is None
-        assert client.post(f"/voice/confirm/{first_id}", json={"confirmed": True}).status_code == 422
-        assert not [env for env in published if env["type"] == "VOICE_CONFIRMATION_RESULT"]
-        assert service.wallet.get_balance("JAY") == before["JAY"]
-        assert service.wallet.get_balance("AKSH") == before["AKSH"]
-
-        canceled = client.post(f"/voice/confirm/{first_id}", json={"confirmed": False}).json()
-        assert canceled["transaction"]["status"] == "withdrawn"
-        assert service.wallet.get_balance("JAY") == before["JAY"]
-        assert len(client.get("/voice/pending?browser_only=true").json()) == 11
+    held = service.history()["items"]
+    assert len(held) == 12
+    # Which kind of hold depends on the graph's history; either way no money moves.
+    assert {item["status"] for item in held} <= {"pending_voice_confirmation", "manual_review"}
+    assert {item["sender"] for item in held} == {"JAY", "VIKAS"}

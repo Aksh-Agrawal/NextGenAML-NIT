@@ -3,7 +3,6 @@
 Run once from the repository root:  python scripts/setup_voice_match.py
 """
 
-import secrets
 import sys
 import urllib.request
 from pathlib import Path
@@ -42,8 +41,6 @@ def main() -> None:
     lines = []
     if not settings.VOICEPRINT_KEY:
         lines.append(f"VOICEPRINT_KEY={Fernet.generate_key().decode()}")
-    if settings.API_SECRET_TOKEN in {"", "changeme_in_production"}:
-        lines.append(f"API_SECRET_TOKEN={secrets.token_urlsafe(24)}")
     if not settings.SARVAM_API_KEY:
         lines.append("SARVAM_API_KEY=<your Sarvam key>")
     if lines:
