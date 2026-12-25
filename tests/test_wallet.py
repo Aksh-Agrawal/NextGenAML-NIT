@@ -1,45 +1,32 @@
-from simulator.seed_accounts import WalletStore, build_seed_accounts
+import pytest
+
+from api import db
+from api.models import User
+from simulator.seed_accounts import WalletStore
 
 
-def _wallet():
-    return WalletStore(build_seed_accounts())
+@pytest.fixture(name="w")
+def wallet():
+    return WalletStore()
 
 
-def test_seed_accounts_present():
-    w = _wallet()
-    ids = w.ids()
-    assert len(ids) == 11
-    assert "RAHUL" in ids and "SONIA" in ids
-    assert "JAY" in ids and "AKSH" in ids and "PRATYUSH" in ids
+@pytest.mark.parametrize("to, found", [
+    ("priya@demo", "PRIYA"), ("PRIYA@Demo ", "PRIYA"), ("+91 98765 43211", "PRIYA"), ("09876543211", "PRIYA"),
+    ("nobody@demo", None), ("9000000000", None), ("PRIYA", None),
+])
+def test_payee_is_found_by_upi_id_or_mobile(w, to, found):
+    payee = w.find_payee(to)
+    assert (payee.account_id if payee else None) == found
 
 
-def test_resolve_by_id_mobile_upi():
-    w = _wallet()
-    assert w.resolve(account_id="rahul") == "RAHUL"
-    assert w.resolve(mobile="9876543211") == "PRIYA"
-    assert w.resolve(mobile="+917647988651") == "AKSH"
-    assert w.resolve(upi_id="akash@demo") == "AKASH"
-    assert w.resolve(account_id="NOPE") is None
+def test_generated_traffic_skips_accounts_with_a_login(w):
+    assert len(w.demo_ids()) == 11
+    with db.write() as session:
+        session.add(User(role="customer", login_id="NG1", password_hash="x", account_id="AKSH"))
+    assert "AKSH" not in w.demo_ids() and len(w.demo_ids()) == 10
 
 
-def test_debit_credit_balance():
-    w = _wallet()
-    bal = w.get_balance("RAHUL")
-    assert w.debit("RAHUL", 1000) is True
-    assert w.get_balance("RAHUL") == bal - 1000
-    w.credit("RAHUL", 500)
-    assert w.get_balance("RAHUL") == bal - 500
-
-
-def test_overdraft_rejected():
-    w = _wallet()
-    bal = w.get_balance("NEHA")
-    assert w.debit("NEHA", bal + 1) is False
-    assert w.get_balance("NEHA") == bal
-
-
-def test_count_between_and_recent():
-    w = _wallet()
+def test_count_between_and_recent(w):
     assert w.count_between("RAHUL", "PRIYA") == 0
     w.record({"sender": "RAHUL", "receiver": "PRIYA", "amount": 100,
               "device_id": "D1", "ip": "1.1.1.1", "location": "Mumbai"})
@@ -50,8 +37,7 @@ def test_count_between_and_recent():
     assert len(w.recent_txns("PRIYA", 300)) == 2
 
 
-def test_shared_device_ip_detection():
-    w = _wallet()
+def test_shared_device_ip_detection(w):
     # record() logs both the sender and the receiver of every transfer
     w.record({"sender": "RAHUL", "receiver": "PRIYA", "amount": 100,
               "device_id": "D9", "ip": "1.1.1.1", "location": ""})
@@ -64,8 +50,7 @@ def test_shared_device_ip_detection():
     assert w.distinct_accounts_for("device_id", "D8") == 2
 
 
-def test_typical_locations():
-    w = _wallet()
+def test_typical_locations(w):
     assert w.typical_locations("RAHUL") == set()
     w.record({"sender": "RAHUL", "receiver": "PRIYA", "amount": 100,
               "device_id": "", "ip": "", "location": "Pune"})

@@ -27,6 +27,7 @@ class GraphManager:
         self.G: nx.DiGraph = nx.DiGraph()
         self._df: Optional[pd.DataFrame] = None
         self._account_features: dict[str, dict] = {}
+        self.features_version = 0                            # goes up whenever any feature changes
         self._neo4j_driver = None
         self._circular_cache: dict[tuple[int, int, int], list[dict]] = {}
         self._structuring_cache: dict[tuple[float, float], list[dict]] = {}
@@ -54,6 +55,17 @@ class GraphManager:
             f"{self.G.number_of_edges()} edges"
         )
         return len(df)
+
+    def add_history(self, transactions: list[dict]) -> None:
+        """Add many past transactions with one rebuild, which is far faster than one by one."""
+        if not transactions:
+            return
+        rows = pd.DataFrame(transactions).rename(columns={"sender": "sender_account", "receiver": "receiver_account"})
+        rows["timestamp"] = pd.to_datetime(rows["timestamp"], utc=True, format="ISO8601").dt.tz_localize(None)
+        self._df = rows if self._df is None else pd.concat([self._df, rows], ignore_index=True)
+        self._df = self._df.sort_values("timestamp").reset_index(drop=True)
+        self._build_graph()
+        self._compute_account_features()
 
     def _build_graph(self):
         """Build NetworkX directed graph from DataFrame."""
@@ -87,6 +99,7 @@ class GraphManager:
         accounts = set(df["sender_account"]) | set(df["receiver_account"])
         for acc in accounts:
             self._account_features[acc] = self._compute_features_for(acc)
+        self.features_version += 1
 
     def _compute_features_for(self, acc: str) -> dict:
         """Compute the feature dict for a single account from the ledger df."""
@@ -159,6 +172,7 @@ class GraphManager:
         for acc in accounts:
             if acc in self.G:
                 self._account_features[acc] = self._compute_features_for(acc)
+        self.features_version += 1
 
     def _edge_suspicious_score(self, u: str, v: str, data: dict) -> float:
         """Compute a 0-1 suspicious score for an edge blending multiple signals."""
@@ -590,27 +604,24 @@ class GraphManager:
             return cached
 
         df = self._df
-        results = []
-        all_accounts = set(df["sender_account"]) | set(df["receiver_account"])
-        for acc in all_accounts:
-            txns = df[
-                (df["sender_account"] == acc) | (df["receiver_account"] == acc)
-            ].sort_values("timestamp")
-            if len(txns) < 2:
-                continue
-            gaps = txns["timestamp"].diff().dt.days.dropna()
-            max_gap = gaps.max()
-            if max_gap and max_gap >= dormant_days:
-                gap_idx = gaps.idxmax()
-                activation_row = txns.loc[gap_idx]
-                results.append({
-                    "account_id": acc,
-                    "dormant_days": int(max_gap),
-                    "activation_amount": float(activation_row["amount"]),
-                    "activation_date": str(activation_row["timestamp"]),
-                })
-            self._dormant_cache[dormant_days] = results
-            return results
+        # One row per account and payment, then the quiet days before each payment.
+        rows = pd.concat([
+            df[[side, "timestamp", "amount"]].rename(columns={side: "account_id"})
+            for side in ("sender_account", "receiver_account")
+        ]).reset_index().drop_duplicates(["index", "account_id"]).sort_values(["timestamp", "index"], ignore_index=True)
+        rows["days"] = rows.groupby("account_id")["timestamp"].diff().dt.days
+        longest = rows[rows["days"] >= dormant_days].sort_values("days", ascending=False, kind="stable")
+        results = [
+            {
+                "account_id": row.account_id,
+                "dormant_days": int(row.days),
+                "activation_amount": float(row.amount),
+                "activation_date": str(row.timestamp),
+            }
+            for row in longest.drop_duplicates("account_id").itertuples()
+        ]
+        self._dormant_cache[dormant_days] = results
+        return results
 
     def get_stats(self) -> dict:
         """Return summary statistics about the graph."""

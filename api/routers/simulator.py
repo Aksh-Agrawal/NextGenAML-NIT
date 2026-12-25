@@ -10,11 +10,11 @@ from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconn
 from loguru import logger
 
 from api.schemas import (
-    SimulatorPayRequest,
     SimulatorSimulateRequest,
     SimulatorStreamRequest,
     SimulatorPresetRequest,
 )
+from simulator import payment_queries
 from simulator.presets import PRESET_REGISTRY, PRESET_LABELS, build_generator
 from simulator.stream_engine import build_random_generator
 
@@ -33,17 +33,6 @@ def list_accounts():
     return _service().accounts()
 
 
-@router.post("/pay")
-async def pay(req: SimulatorPayRequest):
-    """Execute one dummy UPI payment and broadcast it live."""
-    service = _service()
-    try:
-        tx = service.prepare_payment(req)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    return await service.publish(tx)
-
-
 @router.post("/simulate")
 async def simulate(req: SimulatorSimulateRequest):
     """Generate one random (or preset-driven) transaction through the pipeline."""
@@ -52,10 +41,10 @@ async def simulate(req: SimulatorSimulateRequest):
         raise HTTPException(status_code=404, detail=f"Unknown preset: {req.preset}")
 
     if req.preset:
-        gen = build_generator(req.preset, service.wallet.ids(), random.Random())
+        gen = build_generator(req.preset, service.wallet.demo_ids(), random.Random())
         tx = next(gen)
     else:
-        tx = next(build_random_generator(service.wallet.ids(), random.Random()))
+        tx = next(build_random_generator(service.wallet.demo_ids(), random.Random()))
 
     return await service.publish(tx)
 
@@ -88,7 +77,7 @@ def get_history(
     limit: int = Query(50, ge=1, le=500),
 ):
     """Filtered + paginated transaction history."""
-    return _service().history(
+    return payment_queries.bank_history(
         date_from=date_from, date_to=date_to, risk_level=risk_level,
         sender=sender, receiver=receiver, min_amount=min_amount,
         max_amount=max_amount, page=page, limit=limit,
@@ -97,8 +86,8 @@ def get_history(
 
 @router.get("/alerts")
 def get_alerts(limit: int = Query(100, ge=1, le=500)):
-    """Live simulator alert registry."""
-    return _service().alerts(limit=limit)
+    """Payment alerts, newest first."""
+    return payment_queries.alerts(limit)
 
 
 @router.get("/stats")
@@ -121,10 +110,10 @@ def get_presets():
 
 @ws_router.websocket("/ws/live")
 async def ws_live(websocket: WebSocket):
-    """Push channel broadcasting NEW_TRANSACTION envelopes to all clients."""
+    """Push channel. What each connection receives is decided in SimulatorService.broadcast."""
     service = _service()
     await websocket.accept()
-    service.register_socket(websocket)
+    service.register_socket(websocket, websocket.state.login)
     logger.info("Simulator websocket client connected")
     try:
         while True:

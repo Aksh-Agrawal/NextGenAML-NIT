@@ -7,6 +7,8 @@ import {
   LayoutDashboard,
   GitFork,
   Bell,
+  ClipboardList,
+  Users,
   Search,
   FileText,
   Fingerprint,
@@ -17,26 +19,27 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
 const NAV_ITEMS = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/fund-flow", label: "Fund Flow", icon: GitFork },
-  { href: "/alerts", label: "Alerts", icon: Bell },
-  { href: "/patterns", label: "Patterns", icon: Search },
-  { href: "/behavioral", label: "Behavioral", icon: Fingerprint },
-  { href: "/sar-report", label: "SAR Report", icon: FileText },
-  { href: "/monitor", label: "Monitor", icon: Activity },
-  { href: "/simulator", label: "UPI Simulator", icon: Smartphone },
+  { href: "/bank", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/bank/fund-flow", label: "Fund Flow", icon: GitFork },
+  { href: "/bank/alerts", label: "Alerts", icon: Bell },
+  { href: "/bank/customers", label: "Customers", icon: Users },
+  { href: "/bank/patterns", label: "Patterns", icon: Search },
+  { href: "/bank/behavioral", label: "Behavioral", icon: Fingerprint },
+  { href: "/bank/reports", label: "Reports", icon: FileText },
+  { href: "/bank/monitor", label: "Monitor", icon: Activity },
+  { href: "/bank/simulator", label: "Simulator", icon: Smartphone },
+  { href: "/bank/audit", label: "Audit log", icon: ClipboardList },
 ];
 
 export function WorkspaceNav() {
   const pathname = usePathname();
   const routeList = useRef<HTMLElement>(null);
   const activeRoute = useRef<HTMLAnchorElement>(null);
-  const { data: health } = useQuery({
-    queryKey: ["health"],
-    queryFn: api.health,
+  const { data: status } = useQuery({
+    queryKey: ["bankStatus"],
+    queryFn: api.bankStatus,
     refetchInterval: 30_000,
   });
-  const modelLoaded = health?.model_loaded ?? false;
 
   useEffect(() => {
     const list = routeList.current;
@@ -54,14 +57,14 @@ export function WorkspaceNav() {
 
   return (
     <div className="workspace-navigation">
-      <Link href="/" className="workspace-brand" aria-label="NextGenAML home">
+      <Link href="/bank" className="workspace-brand" aria-label="Bank console overview">
         <NeuralShieldIcon />
         <span className="workspace-brand-label">NextGen<strong>AML</strong></span>
       </Link>
 
-      <nav ref={routeList} className="workspace-routes" aria-label="Application navigation">
+      <nav ref={routeList} className="workspace-routes" aria-label="Bank console">
         {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
-          const active = pathname === href || pathname?.startsWith(href + "/");
+          const active = pathname === href;
 
           return (
             <Link
@@ -78,15 +81,9 @@ export function WorkspaceNav() {
         })}
       </nav>
 
-      <div
-        className="workspace-model"
-        data-ready={modelLoaded}
-        title="v1.0 · GraphSAGE"
-      >
+      <div className="workspace-model" data-ready={Boolean(status)} title="What calculates the account risk scores now">
         <span className="status-dot" aria-hidden="true" />
-        <span className="workspace-model-label">
-          {modelLoaded ? "GNN Model Ready" : "Loading Model…"}
-        </span>
+        <span className="workspace-model-label">{status ? `Scoring: ${status.model}` : "Connecting…"}</span>
       </div>
     </div>
   );

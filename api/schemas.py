@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 from pydantic import BaseModel, Field
-from typing import Literal, Optional
+from typing import Literal
 from enum import Enum
 
 
@@ -44,25 +44,13 @@ class AlertRequest(BaseModel):
 
 class ReportGenerateRequest(BaseModel):
     account_id: str
-    include_graph: bool = True
 
 
 # ── Response Models ────────────────────────────────────
-class HealthResponse(BaseModel):
-    status: str
-    version: str
-    graph_loaded: bool
-    model_loaded: bool
-    total_accounts: int
-    total_transactions: int
-
-
 class PredictionResponse(BaseModel):
     account_id: str
     fraud_probability: float
     risk_level: RiskLevel
-    confidence: float
-    attention_weights: list[float] = []
 
 
 class PatternCycle(BaseModel):
@@ -131,20 +119,6 @@ class GraphStats(BaseModel):
     risk_distribution: dict
 
 
-class ModelInfo(BaseModel):
-    model_type: str
-    version: str
-    num_layers: int
-    input_features: int
-    fraud_threshold: float
-    training_epochs: int
-    last_trained: str
-    accuracy: float
-    precision: float
-    recall: float
-    f1_score: float
-
-
 class ExplainResponse(BaseModel):
     account_id: str
     risk_score: float
@@ -158,14 +132,6 @@ class MonitorResponse(BaseModel):
     status: str
     risk_score: float
     flags: list[str]
-
-
-class MetricsSummary(BaseModel):
-    total_transactions_processed: int
-    total_alerts_generated: int
-    average_risk_score: float
-    model_inference_latency_ms: float
-    uptime_seconds: float
 
 
 class AnalyticsOverview(BaseModel):
@@ -188,15 +154,6 @@ class TimelineEvent(BaseModel):
     amount: float = 0.0
 
 
-class ReportItem(BaseModel):
-    id: str
-    title: str
-    type: str
-    date: str
-    size: str
-    status: str
-
-
 class DashboardMetrics(BaseModel):
     total_transactions: int
     total_volume: float
@@ -209,26 +166,6 @@ class DashboardMetrics(BaseModel):
 
 
 # ── Simulator ──────────────────────────────────────────
-class SimulatorPayRequest(BaseModel):
-    """One dummy UPI payment. Sender/receiver resolvable via account_id,
-    mobile number or UPI id."""
-
-    sender: str | None = None
-    mobile: str | None = None
-    upi_id: str | None = None
-    receiver: str | None = None
-    to_mobile: str | None = None
-    to_upi_id: str | None = None
-    amount: float = Field(gt=0)
-    remark: str = ""
-    device_id: str = ""
-    ip: str = ""
-    location: str = ""
-    channel: str = "UPI"
-    currency: str = "INR"
-    transaction_type: str = "transfer"
-
-
 class SimulatorSimulateRequest(BaseModel):
     """Generate a single random / preset-driven transaction."""
     preset: str | None = None

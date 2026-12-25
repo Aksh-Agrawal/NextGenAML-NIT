@@ -26,25 +26,6 @@ class SarvamClient:
     def configured(self) -> bool:
         return bool(self.api_key)
 
-    def build_verification_prompt(
-        self,
-        *,
-        customer_name: str,
-        amount: float,
-        receiver: str,
-        transaction_id: str,
-        risk_score: float,
-    ) -> str:
-        amount_text = f"Rs {amount:,.0f}"
-        return (
-            f"Namaste {customer_name}. This is NextGen Bank's AI verification assistant. "
-            f"A UPI transaction of {amount_text} to {receiver} has reached a "
-            f"{risk_score:.1f} percent fraud-risk threshold. "
-            "If this is your transaction and you want to continue, say yes or press 1. "
-            "If this is not yours or you want to hold it, say no or press 2. "
-            f"You can also ask a question about transaction {transaction_id} before deciding."
-        )
-
     async def text_to_speech(self, text: str, language_code: str = "hi-IN") -> bytes:
         if not self.configured:
             raise RuntimeError("SARVAM_API_KEY is not configured")

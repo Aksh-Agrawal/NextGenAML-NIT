@@ -1,40 +1,20 @@
 import numpy as np
 
+from simulator import payment_queries
 from simulator.service import SimulatorService
-
-
-def test_prepare_payment_resolves(service):
-    from api.schemas import SimulatorPayRequest
-
-    tx = service.prepare_payment(
-        SimulatorPayRequest(sender="RAHUL", receiver="PRIYA", amount=500)
-    )
-    assert tx["sender"] == "RAHUL"
-    assert tx["receiver"] == "PRIYA"
-    assert tx["amount"] == 500.0
-
-
-def test_prepare_payment_unknown_account(service):
-    from api.schemas import SimulatorPayRequest
-    from api.config import settings
-
-    import pytest
-
-    with pytest.raises(ValueError):
-        service.prepare_payment(SimulatorPayRequest(sender="NOPE", receiver="PRIYA", amount=10))
+from tests.conftest import balance
 
 
 def test_pay_success_updates_state(service):
-    rahul = service.wallet.get_balance("RAHUL")
-    priya = service.wallet.get_balance("PRIYA")
+    rahul = balance("RAHUL")
+    priya = balance("PRIYA")
     env = service.process_transaction(
         {"sender": "RAHUL", "receiver": "PRIYA", "amount": 1500}
     )
     assert env["transaction"]["status"] == "success"
-    assert service.wallet.get_balance("RAHUL") == rahul - 1500
-    assert service.wallet.get_balance("PRIYA") == priya + 1500
-    assert service.history()["total"] == 1
-    assert len(service.ledger.read_all()) == 1
+    assert balance("RAHUL") == rahul - 1500_00
+    assert balance("PRIYA") == priya + 1500_00
+    assert payment_queries.bank_history()["total"] == 1
 
 
 def test_pay_overdraft_fails(service):
@@ -71,7 +51,7 @@ def test_alert_created_on_high_risk(service, monkeypatch):
     assert env["alert"] is not None
     assert env["alert"]["severity"] == "critical"
     assert env["alert"]["sender"] == "RAHUL"
-    assert service.alert_registry.count() >= 1
+    assert payment_queries.alerts(10) == [env["alert"]]
 
 
 def test_tx_risk_signal_math(service):

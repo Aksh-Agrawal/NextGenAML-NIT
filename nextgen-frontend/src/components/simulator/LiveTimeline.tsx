@@ -58,6 +58,9 @@ export function LiveTimeline({ txns, height = 320 }: LiveTimelineProps) {
                   <span style={{ color: "var(--text-secondary)" }}>{t.sender}</span>
                   <span style={{ color: "var(--text-muted)" }}>→</span>
                   <span style={{ color: "var(--text-secondary)" }}>{t.receiver}</span>
+                  <span style={{ color: "var(--text-muted)", fontSize: 10 }}>
+                    {t.status.replace("_", " ")}{t.simulated && ", simulated"}
+                  </span>
                   <span
                     style={{
                       color: flagged ? "var(--accent-red)" : "var(--accent-amber)",

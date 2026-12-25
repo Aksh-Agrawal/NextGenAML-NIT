@@ -2,7 +2,7 @@
 
 import { motion, useInView } from "framer-motion";
 import { useRef } from "react";
-import { ARCH_LAYERS, ARCH_STATS } from "@/lib/landing-data";
+import { ARCH_LAYERS } from "@/lib/landing-data";
 
 const ArrowRight = () => (
   <svg
@@ -200,7 +200,7 @@ export function Architecture() {
               lineHeight: 1.65,
             }}
           >
-            Four layers of intelligence, end to end
+            Four parts, from the saved payment to the screen
           </p>
         </motion.div>
 
@@ -230,79 +230,6 @@ export function Architecture() {
           ))}
         </div>
 
-        {/* Stat boxes */}
-        <motion.div
-          initial="hidden"
-          whileInView="visible"
-          viewport={{ once: true, amount: 0.3 }}
-          variants={{
-            hidden: {},
-            visible: { transition: { staggerChildren: 0.1 } },
-          }}
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(3, 1fr)",
-            gap: "16px",
-          }}
-          className="arch-stats-grid"
-        >
-          {ARCH_STATS.map((s) => (
-            <motion.div
-              key={s.label}
-              variants={{
-                hidden: { opacity: 0, scale: 0.96 },
-                visible: {
-                  opacity: 1,
-                  scale: 1,
-                  transition: { duration: 0.4, ease: "easeOut" },
-                },
-              }}
-              style={{
-                background: "var(--bg-elevated)",
-                border: "1px solid var(--border)",
-                borderRadius: "16px",
-                padding: "24px 28px",
-                display: "flex",
-                alignItems: "center",
-                gap: "20px",
-              }}
-            >
-              <div
-                style={{
-                  width: "4px",
-                  height: "40px",
-                  borderRadius: "2px",
-                  background: s.accent,
-                  flexShrink: 0,
-                  boxShadow: `0 0 12px ${s.accent}60`,
-                }}
-              />
-              <div>
-                <p
-                  style={{
-                    fontSize: "28px",
-                    fontWeight: 700,
-                    color: "var(--text-primary)",
-                    fontFamily: "'JetBrains Mono', monospace",
-                    lineHeight: 1,
-                    marginBottom: "4px",
-                  }}
-                >
-                  {s.value}
-                </p>
-                <p
-                  style={{
-                    fontSize: "12px",
-                    color: "var(--text-muted)",
-                    fontFamily: "var(--font-mono), 'JetBrains Mono', monospace",
-                  }}
-                >
-                  {s.label}
-                </p>
-              </div>
-            </motion.div>
-          ))}
-        </motion.div>
       </div>
 
       <style jsx>{`
@@ -312,9 +239,6 @@ export function Architecture() {
           }
           .arch-pipeline > svg {
             transform: rotate(90deg);
-          }
-          .arch-stats-grid {
-            grid-template-columns: 1fr !important;
           }
         }
       `}</style>

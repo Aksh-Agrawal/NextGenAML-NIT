@@ -1,0 +1,14 @@
+# Secrets, local data and large folders never go into the image.
+.env*
+.git
+.venv
+logs
+models
+saved_models
+data/*
+!data/uploaded_transactions.csv
+**/node_modules
+**/__pycache__
+nextgen-frontend/.next*
+nextgen-frontend/out
+nextgen-frontend/test-results

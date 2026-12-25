@@ -4,7 +4,7 @@
 
 # ==============================
 
-**pycache**/
+__pycache__/
 *.py[cod]
 *$py.class
 
@@ -130,3 +130,10 @@ node_modules/
 dist/
 build/
 *.env
+
+# Voice matching
+/models/
+/data/voiceprints.db*
+
+# Accounts, sessions and money
+/data/nextgen.db*

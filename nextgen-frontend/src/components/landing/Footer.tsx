@@ -168,33 +168,11 @@ export function Footer() {
               gap: "8px",
             }}
           >
-            NextGenAML · Problem Statement 3 · All systems operational
-            <span
-              style={{
-                display: "inline-block",
-                width: "6px",
-                height: "6px",
-                borderRadius: "50%",
-                background: "var(--accent-green)",
-                boxShadow: "0 0 6px var(--accent-green)",
-                animation: "footerPulse 2s ease-in-out infinite",
-              }}
-            />
+            A demo with demo money. Not a real bank.
           </span>
         </div>
       </div>
 
-      <style jsx>{`
-        @keyframes footerPulse {
-          0%,
-          100% {
-            opacity: 1;
-          }
-          50% {
-            opacity: 0.4;
-          }
-        }
-      `}</style>
     </footer>
   );
 }

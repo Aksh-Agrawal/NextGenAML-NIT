@@ -193,26 +193,21 @@ export function Navbar() {
             </a>
           ))}
 
+          <a href="/bank-signin" style={{ fontSize: "13px", color: "var(--text-primary)", textDecoration: "none" }}>
+            Bank sign in
+          </a>
           <a
-            href="/dashboard"
+            href="/signin"
             style={{
               fontSize: "13px",
               color: "#0B0F19",
-              border: "1px solid rgba(0,229,255,0.35)",
               borderRadius: "12px",
               padding: "6px 16px",
               textDecoration: "none",
-              transition: "all 0.2s ease",
               background: "linear-gradient(135deg, #00e5ff 0%, #2979ff 100%)",
             }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.filter = "brightness(1.08)";
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.filter = "brightness(1)";
-            }}
           >
-            View Demo
+            Customer sign in
           </a>
         </div>
 
@@ -284,7 +279,7 @@ export function Navbar() {
             </a>
           ))}
           <a
-            href="/dashboard"
+            href="/signin"
             onClick={() => setMobileOpen(false)}
             style={{
               fontSize: "16px",
@@ -298,7 +293,14 @@ export function Navbar() {
               background: "linear-gradient(135deg, #00e5ff 0%, #2979ff 100%)",
             }}
           >
-            View Demo
+            Customer sign in
+          </a>
+          <a
+            href="/bank-signin"
+            onClick={() => setMobileOpen(false)}
+            style={{ fontSize: "16px", color: "var(--text-primary)", textAlign: "center", textDecoration: "none", padding: "12px 20px" }}
+          >
+            Bank sign in
           </a>
         </div>
       )}

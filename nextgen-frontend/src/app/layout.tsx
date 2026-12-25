@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import { initializeTheme } from "@/lib/theme";
 import "./globals.css";
 import "./workspace-design.css";
+import "./customer.css";
 
 const inter = localFont({
   src: "./fonts/GeistVF.woff",
@@ -28,18 +29,10 @@ const robotoMono = localFont({
   display: "swap",
 });
 
+// Customers see this title, so it says nothing about monitoring. The bank console and landing page set their own.
 export const metadata: Metadata = {
-  title: "NextGenAML — AI-Powered Anti-Money Laundering",
-  description:
-    "Graph Neural Network based AML Detection System for X-Bank of India. Real-time transaction monitoring, fund flow analysis, and automated SAR reporting.",
-  keywords:
-    "AML, Anti-Money Laundering, GNN, Graph Neural Network, Financial Crime, X-Bank",
-  openGraph: {
-    title: "NextGenAML — AI-Powered AML Detection",
-    description:
-      "Graph Neural Network based Anti-Money Laundering system for X-Bank of India",
-    type: "website",
-  },
+  title: "NextGen Bank",
+  description: "Demo payments with voice confirmation. No real money moves.",
 };
 
 export default function RootLayout({

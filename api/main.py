@@ -7,18 +7,21 @@ and registers all API routers.
 
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from loguru import logger
 import sys
 
+from api import db
 from api.config import settings
+from api.security import authorize
 from graph_db.manager import GraphManager
 from ml.inference import InferenceEngine
 from ml.risk_engine import RiskEngine
 from api.voice_auth_service import VoiceAuthService
+from simulator.seed_accounts import ensure_accounts
 from simulator.service import SimulatorService
 
 # ── Global singletons (populated on startup) ──────────
@@ -41,6 +44,10 @@ async def lifespan(app: FastAPI):
     logger.info("=" * 60)
     logger.info("NextGenAML API starting up ...")
 
+    db.migrate()
+    with db.write() as session:
+        ensure_accounts(session)
+
     # 1. Load transaction data
     csv_path = settings.TRANSACTION_CSV
     if csv_path.exists():
@@ -48,6 +55,7 @@ async def lifespan(app: FastAPI):
         logger.info(f"Loaded {count} transactions from {csv_path.name}")
     else:
         logger.warning(f"Transaction CSV not found at {csv_path}, running with empty graph")
+    simulator_service.restore()
 
     # 2. Optionally connect to Memgraph
     try:
@@ -67,10 +75,6 @@ async def lifespan(app: FastAPI):
     risk_engine.compute_patterns()
     risk_engine.refresh_scores()
 
-    # 5. Optionally replay the simulator ledger into the graph (off by default)
-    if settings.SIMULATOR_REPLAY_LEDGER:
-        simulator_service.replay_ledger()
-
     logger.info("NextGenAML API ready!")
     logger.info("=" * 60)
 
@@ -83,9 +87,11 @@ async def lifespan(app: FastAPI):
 # ── App ───────────────────────────────────────────────
 app = FastAPI(
     title="NextGenAML API",
-    description="Anti-Money Laundering Detection System – Graph Neural Network powered API",
+    description="Demo customer payments and an anti-money-laundering bank console",
     version="1.0.0",
     lifespan=lifespan,
+    dependencies=[Depends(authorize)],
+    openapi_url="/openapi.json" if settings.API_DOCS else None,
 )
 # ── CORS ──────────────────────────────────────────────
 app.add_middleware(
@@ -96,99 +102,52 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def never_store_answers(request: Request, call_next):
+    """The Back button must not bring private data back after sign-out."""
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 # ── Register routers ─────────────────────────────────
-from api.routers import (
-    health,
-    predictions,
-    patterns,
-    graph,
-    accounts,
-    alerts,
-    explain,
-    analytics,
-    behavioral,
-    model_info,
-    reports,
-    timeline,
-    upload,
-    simulator,
-    voice_auth,
-)
+from api.routers import auth, bank, customer, health, simulator
 
 app.include_router(health.router)
-app.include_router(predictions.router)
-app.include_router(patterns.router)
-app.include_router(graph.router)
-app.include_router(accounts.router)
-app.include_router(alerts.router)
-app.include_router(explain.router)
-app.include_router(analytics.router)
-app.include_router(behavioral.router)
-app.include_router(model_info.router)
-app.include_router(reports.router)
-app.include_router(timeline.router)
-app.include_router(upload.router)
-app.include_router(simulator.router)
-app.include_router(voice_auth.router)
+app.include_router(auth.router)
+app.include_router(customer.router)
+app.include_router(bank.router)
 app.include_router(simulator.ws_router)
 
 # ── Frontend static files ─────────────────────────────
 _frontend_dir = Path(__file__).resolve().parent.parent / "nextgen-frontend" / "out"
 
-_next_dir = _frontend_dir / "_next"
-if _next_dir.exists():
-    app.mount("/_next", StaticFiles(directory=str(_next_dir)), name="next-assets")
+if (_frontend_dir / "_next").exists():
+    app.mount("/_next", StaticFiles(directory=str(_frontend_dir / "_next")), name="next-assets")
 
-if _frontend_dir.exists():
-    app.mount("/static", StaticFiles(directory=str(_frontend_dir)), name="static")
+
+# Pages that moved into the bank console.
+OLD_PAGES = {
+    "dashboard": "/bank", "sar-report": "/bank/reports",
+    **{name: f"/bank/{name}" for name in ("alerts", "fund-flow", "patterns", "behavioral", "monitor", "simulator")},
+}
 
 
 @app.get("/", include_in_schema=False)
-async def serve_frontend():
-    index_file = _frontend_dir / "index.html"
-    if index_file.exists():
-        return FileResponse(str(index_file))
-
-    return JSONResponse(
-        {
-            "message": "NextGenAML API is running.",
-            "docs": "/docs",
-            "health": "/health",
-        }
-    )
-
-
 @app.get("/{path:path}", include_in_schema=False)
-async def serve_frontend_routes(path: str):
+def serve_frontend(request: Request, path: str = ""):
     """Serve the Next.js static export (clean URLs + SPA fallback)."""
-    if not _frontend_dir.exists():
-        return JSONResponse(
-            {
-                "message": "NextGenAML API is running.",
-                "docs": "/docs",
-                "health": "/health",
-            }
-        )
-
-    # Direct file hit (e.g. /_next/static/... is handled by the mounts above)
-    file = _frontend_dir / path
-    if file.is_file():
-        return FileResponse(str(file))
-
-    # Static export generates <route>.html (e.g. /fund-flow -> fund-flow.html)
-    html = _frontend_dir / f"{path}.html"
-    if html.is_file():
-        return FileResponse(str(html))
-
-    # SPA fallback: unknown deep links render the root shell
-    index_file = _frontend_dir / "index.html"
-    if index_file.exists():
-        return FileResponse(str(index_file))
-
-    return JSONResponse(
-        {
-            "message": "NextGenAML API is running.",
-            "docs": "/docs",
-            "health": "/health",
-        }
-    )
+    path = path.rstrip("/")
+    if path in OLD_PAGES:
+        query = f"?{request.url.query}" if request.url.query else ""
+        return RedirectResponse(OLD_PAGES[path] + query)
+    if path == "api" or path.startswith("api/"):
+        raise HTTPException(status_code=404, detail="Not found")
+    # Static export generates <route>.html (e.g. /bank/alerts -> bank/alerts.html)
+    for name in (path, f"{path}.html", "index.html"):
+        file = (_frontend_dir / name).resolve()
+        if file.is_relative_to(_frontend_dir) and file.is_file():
+            return FileResponse(str(file))
+    return JSONResponse({"message": "NextGenAML API is running.", "health": "/api/health"})

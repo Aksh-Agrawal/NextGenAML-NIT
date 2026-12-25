@@ -2,9 +2,12 @@
 
 import { useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import type { AlertItem } from '@/lib/api'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { api, type AlertItem } from '@/lib/api'
 import { getRiskColor, getRiskFromScore } from '@/lib/utils'
 import * as d3 from 'd3'
+
+const NO_LINKS: Awaited<ReturnType<typeof api.graphLinks>> = []
 
 interface MiniGraphProps {
   alerts: AlertItem[]
@@ -13,6 +16,12 @@ interface MiniGraphProps {
 export function MiniGraph({ alerts }: MiniGraphProps) {
   const svgRef = useRef<SVGSVGElement>(null)
   const router = useRouter()
+  const ids = alerts.map((alert) => alert.account_id)
+  const { data: transfers = NO_LINKS } = useQuery({
+    queryKey: ['graphLinks', ids], queryFn: () => api.graphLinks(ids), enabled: ids.length > 0, placeholderData: keepPreviousData,
+  })
+  // The parent makes a new list on every render; redraw only when something in it changed.
+  const drawing = JSON.stringify([alerts.map((alert) => [alert.account_id, alert.risk_score]), transfers])
 
   useEffect(() => {
     if (!svgRef.current || alerts.length === 0) return
@@ -23,34 +32,22 @@ export function MiniGraph({ alerts }: MiniGraphProps) {
     const W = svgRef.current.clientWidth || 400
     const H = svgRef.current.clientHeight || 320
 
-    // Build nodes and synthetic links
     const nodes = alerts.slice(0, 20).map((a) => ({
       id: a.account_id,
       risk: a.risk_score,
       r: 6 + (a.risk_score / 100) * 10,
     }))
 
-    const links: { source: string; target: string; weight: number }[] = []
-    for (let i = 0; i < Math.min(nodes.length - 1, 18); i++) {
-      links.push({
-        source: nodes[i].id,
-        target: nodes[(i + 1) % nodes.length].id,
-        weight: Math.random(),
-      })
-      if (i % 3 === 0 && i + 2 < nodes.length) {
-        links.push({
-          source: nodes[i].id,
-          target: nodes[i + 2].id,
-          weight: Math.random(),
-        })
-      }
-    }
+    // Only real transfers. d3 writes into the links it is given, so it gets copies.
+    const shown = new Set(nodes.map((node) => node.id))
+    const links = transfers.filter((t) => shown.has(t.source) && shown.has(t.target)).map((t) => ({ ...t }))
 
     const sim = d3
       .forceSimulation(nodes as any)
       .force('link', d3.forceLink(links).id((d: any) => d.id).distance(60).strength(0.3))
       .force('charge', d3.forceManyBody().strength(-120))
-      .force('center', d3.forceCenter(W / 2, H / 2))
+      .force('x', d3.forceX(W / 2).strength(0.08))
+      .force('y', d3.forceY(H / 2).strength(0.12))
       .force('collision', d3.forceCollide((d: any) => d.r + 4))
 
     const g = svg.append('g')
@@ -62,9 +59,9 @@ export function MiniGraph({ alerts }: MiniGraphProps) {
       .enter()
       .append('line')
       .attr('class', 'edge-path')
-      .attr('stroke', (d) => (d.weight > 0.6 ? 'var(--accent-red)' : d.weight > 0.35 ? 'var(--accent-amber)' : 'var(--text-muted)'))
-      .attr('stroke-width', (d) => (d.weight > 0.6 ? 1.5 : 1))
-      .attr('stroke-opacity', (d) => (d.weight > 0.6 ? 0.8 : 0.35))
+      .attr('stroke', (d) => (d.is_suspicious ? 'var(--accent-red)' : 'var(--text-muted)'))
+      .attr('stroke-width', (d) => (d.is_suspicious ? 1.5 : 1))
+      .attr('stroke-opacity', (d) => (d.is_suspicious ? 0.8 : 0.35))
 
     // Nodes
     const nodeGroup = g
@@ -74,7 +71,7 @@ export function MiniGraph({ alerts }: MiniGraphProps) {
       .append('g')
       .attr('class', 'node')
       .style('cursor', 'pointer')
-      .on('click', (e, d) => router.push(`/fund-flow?account=${encodeURIComponent(d.id)}`)
+      .on('click', (e, d) => router.push(`/bank/fund-flow?account=${encodeURIComponent(d.id)}`)
       )
 
     nodeGroup
@@ -112,6 +109,11 @@ export function MiniGraph({ alerts }: MiniGraphProps) {
       })
 
     sim.on('tick', () => {
+      // Most accounts have no link here, so nothing else would hold them inside the panel.
+      nodes.forEach((d: any) => {
+        d.x = Math.max(d.r, Math.min(W - d.r, d.x))
+        d.y = Math.max(d.r, Math.min(H - d.r, d.y))
+      })
       edgeEl
         .attr('x1', (d: any) => d.source.x)
         .attr('y1', (d: any) => d.source.y)
@@ -124,7 +126,8 @@ export function MiniGraph({ alerts }: MiniGraphProps) {
     return () => {
       sim.stop()
     }
-  }, [alerts, router])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawing, router])
 
   return (
     <div style={{ flex: 1, position: 'relative', minHeight: 200 }}>

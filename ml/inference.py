@@ -47,6 +47,7 @@ class InferenceEngine:
         self._pyg_data = None
         self._account_index: dict[str, int] = {}
         self._model_loaded = False
+        self._scores: tuple = (None, -1, {})                 # model, features version, score per account
 
     def build_features(self) -> np.ndarray:
         """Build feature matrix from graph manager's account features."""
@@ -149,17 +150,17 @@ class InferenceEngine:
 
     def predict(self, account_id: str) -> dict:
         """Predict fraud probability for a single account."""
-        if account_id not in self._account_index:
+        if isinstance(self._model, FallbackClassifier):
+            prob = self._fallback_scores().get(account_id)
+        else:
+            idx = self._account_index.get(account_id)
+            prob = None if idx is None else self._get_ml_probability(idx)
+        if prob is None:
             return {
                 "account_id": account_id,
                 "fraud_probability": 0.0,
                 "risk_level": "low",
-                "confidence": 0.0,
-                "attention_weights": [],
             }
-
-        idx = self._account_index[account_id]
-        prob = self._get_ml_probability(idx)
 
         # Combine with heuristic
         feat = self.gm.get_account_features(account_id) or {}
@@ -178,20 +179,24 @@ class InferenceEngine:
             "account_id": account_id,
             "fraud_probability": round(float(combined), 4),
             "risk_level": risk_level,
-            "confidence": round(min(0.95, 0.5 + abs(combined - 0.5)), 4),
-            "attention_weights": [round(float(combined), 2)] * 3,
         }
 
     def predict_batch(self, account_ids: list[str]) -> list[dict]:
         return [self.predict(acc) for acc in account_ids]
 
-    def _get_ml_probability(self, idx: int) -> float:
-        """Get raw ML probability for a node index."""
-        if isinstance(self._model, FallbackClassifier):
+    def _fallback_scores(self) -> dict[str, float]:
+        """Every account's score. They depend on each other, so they are made together, once per change."""
+        version = self.gm.features_version
+        model, scored, scores = self._scores
+        if model is not self._model or scored != version:
             X = self.build_features()
-            probs = self._model.predict_proba(X[idx : idx + 1])
-            return float(probs[0, 1])
-        elif _TORCH and self._pyg_data is not None:
+            scores = dict(zip(self._account_index, self._model.predict_proba(X)[:, 1].tolist())) if len(X) else {}
+            self._scores = (self._model, version, scores)
+        return scores
+
+    def _get_ml_probability(self, idx: int) -> float:
+        """Get raw GNN probability for a node index."""
+        if _TORCH and self._pyg_data is not None:
             with torch.no_grad():
                 out = self._model(self._pyg_data)
                 if out.shape[0] == self._pyg_data.x.shape[0]:
@@ -241,3 +246,11 @@ class InferenceEngine:
     @property
     def is_loaded(self) -> bool:
         return self._model_loaded
+
+    @property
+    def description(self) -> str:
+        """What really scores accounts right now, for the bank console."""
+        if isinstance(self._model, FallbackClassifier):
+            return "Boosted trees" if self._model.is_fitted else "Rules only"
+        # shortcut: a PyTorch model loaded from disk has no graph data and scores 0; rebuild it in load_model if PyTorch is used.
+        return "Rules only" if self._pyg_data is None else type(self._model).__name__

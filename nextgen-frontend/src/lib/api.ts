@@ -3,8 +3,22 @@
  * All data fetching functions connecting to the FastAPI backend.
  */
 
-export const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL ?? "https://nextaml-iim-api.onrender.com";
+/** In production the API serves these pages itself, so the session cookie stays on one address. */
+export const API_BASE = process.env.NODE_ENV === "development"
+  ? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8089"
+  : "";
+
+/** Every call sends the session cookie. When the session has ended, private pages go to sign-in. */
+async function request(path: string, options?: RequestInit): Promise<Response> {
+  const response = await fetch(`${API_BASE}${path}`, { ...options, credentials: "include" });
+  if (response.status === 401) leaveIfPrivate();
+  return response;
+}
+
+function leaveIfPrivate() {
+  const side = /^\/(app|bank)(\/|$)/.exec(window.location.pathname)?.[1];
+  if (side) window.location.replace(side === "bank" ? "/bank-signin" : "/signin");
+}
 
 // ── Types ──────────────────────────────────────────────
 
@@ -33,8 +47,6 @@ export interface PredictionResponse {
   account_id: string;
   fraud_probability: number;
   risk_level: RiskLevel;
-  confidence: number;
-  attention_weights: number[];
 }
 
 export interface GraphNode {
@@ -138,33 +150,19 @@ export interface MonitorResponse {
   flags: string[];
 }
 
-export interface MonitorStats {
-  total_transactions_processed: number;
-  total_alerts_generated: number;
-  average_risk_score: number;
-  model_inference_latency_ms: number;
-  uptime_seconds: number;
+export interface Profile {
+  role: "customer" | "bank_admin";
+  login_id: string;
+  name: string;
+  kyc_status: "pending" | "active" | null;
+  upi_id: string | null;
+  balance_paise: number | null;
 }
 
-export interface ModelInfo {
-  model_type: string;
-  version: string;
-  num_layers: number;
-  input_features: number;
-  fraud_threshold: number;
-  training_epochs: number;
-  last_trained: string;
-  accuracy: number;
-  precision: number;
-  recall: number;
-  f1_score: number;
-}
-
-export interface HealthResponse {
-  status: string;
-  version: string;
+export interface BankStatus {
   graph_loaded: boolean;
-  model_loaded: boolean;
+  /** What scores accounts now, such as "Boosted trees" or "Rules only". */
+  model: string;
   total_accounts: number;
   total_transactions: number;
 }
@@ -206,6 +204,7 @@ export interface SimulatorHistoryItem {
   sender: string;
   receiver: string;
   amount: number;
+  amount_paise: number;
   currency: string;
   remark: string;
   timestamp: string;
@@ -215,13 +214,7 @@ export interface SimulatorHistoryItem {
   channel: string;
   status: string;
   failure_reason?: string | null;
-  confirmation_id?: string | null;
-  voice_status?: string | null;
-  voice_outcome?: string | null;
-  voice_notes?: string | null;
-  voice_call_sid?: string | null;
-  voice_prompt?: string | null;
-  voice_transcript?: Array<{ speaker: string; text: string; timestamp: string }>;
+  simulated: boolean;
   risk_score: number;
   risk_level: RiskLevel;
   flags: string[];
@@ -278,45 +271,119 @@ export interface LiveEnvelope {
   stats: SimulatorStats;
 }
 
-export interface VoiceConfirmation {
-  confirmation_id: string;
+/** A payment waiting for the payer's voice, as the bank sees it. */
+export interface VoiceCheck {
   transaction_id: string;
-  transaction: {
-    sender: string;
-    receiver: string;
-    amount: number;
-    currency: string;
-    transaction_id: string;
-    timestamp: string;
-  };
-  tx_risk: SimulatorTxnRisk;
   customer_name: string;
-  customer_phone: string;
-  status: string;
-  transport?: "browser";
-  demo_voice_match?: "matched" | "mismatch" | null;
-  attempts: number;
-  call_sid?: string | null;
-  prompt: string;
-  transcript: Array<{ speaker: string; text: string; timestamp: string }>;
-  notes: string;
-  outcome?: string | null;
+  sender: string;
+  receiver: string;
+  amount: number;
+  timestamp: string;
+  risk_score: number;
+  reason: string;
+  voice_mismatches: number;
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export type Decision = "approve" | "reject";
+
+export interface HeldPayment extends SimulatorHistoryItem {
+  sender_name: string;
+  receiver_name: string;
+  voice_score: number | null;
+  review: { decision: Decision; note: string; decided_by: string; decided_at: string } | null;
+}
+
+export interface BankCustomer {
+  account_id: string;
+  login_id: string;
+  name: string;
+  mobile: string;
+  upi_id: string | null;
+  balance_paise: number;
+  kyc_status: "pending" | "active";
+  frozen: boolean;
   created_at: string;
-  updated_at: string;
-  next_retry_at?: string | null;
+}
+
+export interface BankCustomerDetail extends BankCustomer {
+  voice_enrolled_at: string | null;
+  voice_locked_until: number | null;
+  voice_change: VoiceChange["status"];
+  risk_score: number;
+  payments: SimulatorHistoryItem[];
+}
+
+export interface ReportDraft {
+  report_id: string;
+  account_id: string;
+  risk_score: number;
+  report_text: string;
+  created_by: string;
+  created_at: string;
+}
+
+export interface AuditEntry {
+  id: number;
+  at: string;
+  actor: string;
+  action: string;
+  target: string;
+  detail: string;
 }
 
 export interface VoiceStats {
-  total: number;
   pending: number;
   confirmed: number;
   denied: number;
-  no_answer: number;
 }
 
-export interface BrowserVoiceTranscript {
+// ── Customer app ───────────────────────────────────────
+
+export interface Payee {
+  name: string;
+  upi_id: string;
+}
+
+export interface Payment {
+  transaction_id: string;
+  direction: "in" | "out";
+  counterparty: Payee;
+  amount_paise: number;
+  remark: string;
+  timestamp: string;
+  status: "success" | "awaiting_voice" | "under_review" | "cancelled" | "failed";
+  message: string;
+}
+
+export interface AccountSummary {
+  balance_paise: number;
+  upi_id: string;
+  month_out_paise: number;
+  month_in_paise: number;
+  trend: Array<{ date: string; amount_paise: number }>;
+  top_payees: Array<Payee & { amount_paise: number }>;
+  recent: Payment[];
+}
+
+export interface VoiceChange {
+  status: "requested" | "approved" | "rejected" | "used" | "expired" | null;
+  /** Unix seconds, once approved. */
+  expires_at: number | null;
+}
+
+export interface VoiceVerifyResult {
+  status: "approved" | "cancelled" | "stopped" | "mismatch" | "retry";
+  message: string;
   transcript: string;
-  decision: "confirmed" | "denied" | "unclear";
+  /** Set once the payment is decided. */
+  payment: Payment | null;
 }
 
 export interface SimulatorPresetInfo {
@@ -335,7 +402,7 @@ export interface SimulatorHistoryResponse {
 
 async function fetchAPI<T>(path: string, options?: RequestInit): Promise<T> {
   const hasFormDataBody = options?.body instanceof FormData;
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await request(`/api/bank${path}`, {
     ...options,
     headers: {
       ...(hasFormDataBody ? {} : { "Content-Type": "application/json" }),
@@ -349,13 +416,41 @@ async function fetchAPI<T>(path: string, options?: RequestInit): Promise<T> {
   return response.json();
 }
 
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+/** Calls whose error message is shown to the person using the page. */
+async function fetchJson<T>(path: string, options?: RequestInit): Promise<T> {
+  const response = await request(path, options).catch((error: unknown) => {
+    if (options?.signal?.aborted) throw error;
+    throw new Error("Couldn't reach the server. Check your connection, then try again.");
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    const detail = Array.isArray(error?.detail) ? error.detail[0]?.msg?.replace(/^Value error, /, "") : error?.detail;
+    throw new ApiError(typeof detail === "string" ? detail : "Something went wrong. Try again.", response.status);
+  }
+  return response.json();
+}
+
+function postJson<T>(path: string, body?: object): Promise<T> {
+  return fetchJson<T>(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  });
+}
+
 async function fetchBehavioral<T>(path: string, responseField?: string, options?: RequestInit): Promise<T> {
-  const missingApi = `The backend at ${API_BASE} is missing the Behavioral API. Restart it from the current NextGenAML checkout, then retry.`;
+  const missingApi = `The backend is missing the Behavioral API. Restart it from the current NextGenAML checkout, then retry.`;
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}/behavioral${path}`, options);
+    response = await request(`/api/bank/behavioral${path}`, options);
   } catch {
-    throw new Error(`Could not reach the NextGenAML API at ${API_BASE}. Check that the backend is running, then retry.`);
+    throw new Error(`Could not reach the NextGenAML API. Check that the backend is running, then retry.`);
   }
   if ((response.ok && response.headers.get("content-type")?.includes("text/html"))
     || response.status === 405
@@ -451,7 +546,16 @@ export interface UploadProgress {
 // ── API Functions ──────────────────────────────────────
 
 export const api = {
-  health: () => fetchAPI<HealthResponse>("/health"),
+  // ── Accounts and sessions ────────────────────────────
+  me: () => fetchJson<Profile>("/api/auth/me"),
+  signIn: (login_id: string, password: string) => postJson<Profile>("/api/auth/sign-in", { login_id, password }),
+  signOut: () => postJson("/api/auth/sign-out"),
+  signUp: (details: { name: string; mobile: string; password: string }) =>
+    postJson<{ login_id: string }>("/api/auth/signup", details),
+  changePassword: (current: string, next: string) => postJson("/api/auth/password", { current, new: next }),
+
+  // ── Bank console ─────────────────────────────────────
+  bankStatus: () => fetchAPI<BankStatus>("/status"),
 
   uploadStatus: () => fetchAPI<UploadStatusResponse>("/upload/status"),
 
@@ -487,7 +591,8 @@ export const api = {
 
     return new Promise<UploadCsvResponse>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      xhr.open("POST", `${API_BASE}/upload/csv`);
+      xhr.open("POST", `${API_BASE}/api/bank/upload/csv`);
+      xhr.withCredentials = true;
 
       xhr.upload.onprogress = (event) => {
         if (!event.lengthComputable) {
@@ -513,6 +618,7 @@ export const api = {
       };
 
       xhr.onload = () => {
+        if (xhr.status === 401) leaveIfPrivate();
         if (xhr.status >= 200 && xhr.status < 300) {
           onProgress?.({
             percent: 100,
@@ -532,6 +638,11 @@ export const api = {
       xhr.send(formData);
     });
   },
+
+  /** The real transfers between these accounts. */
+  graphLinks: (accounts: string[]) =>
+    fetchAPI<Array<{ source: string; target: string; is_suspicious: boolean }>>(
+      `/graph/links?${new URLSearchParams(accounts.map((id) => ["account", id]))}`),
 
   graphStats: () => fetchAPI<GraphStats>("/graph/stats"),
 
@@ -593,50 +704,15 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  monitorStats: () => fetchAPI<MonitorStats>("/monitor/statistics"),
+  generateReport: (accountId: string) => postJson<ReportDraft>("/api/bank/reports/generate", { account_id: accountId }),
 
-  generateReport: (accountId: string, includeGraph = true) =>
-    fetchAPI<{
-      report_id: string;
-      account_id: string;
-      risk_score: number;
-      report_text: string;
-      status: string;
-    }>("/reports/generate", {
-      method: "POST",
-      body: JSON.stringify({
-        account_id: accountId,
-        include_graph: includeGraph,
-      }),
-    }),
-
-  modelInfo: () => fetchAPI<ModelInfo>("/model/info"),
+  reports: (page: number) => fetchJson<Page<ReportDraft>>(`/api/bank/reports/?page=${page}`),
 
   fullGraph: (limit = 200) =>
     fetchAPI<SubgraphResponse>(`/graph/full?limit=${limit}`),
 
   // ── Simulator ────────────────────────────────────────
   simulatorAccounts: () => fetchAPI<SimulatorAccount[]>("/simulator/accounts"),
-
-  simulatorPay: (payload: {
-    sender?: string;
-    receiver?: string;
-    amount: number;
-    mobile?: string;
-    to_mobile?: string;
-    upi_id?: string;
-    to_upi_id?: string;
-    remark?: string;
-    currency?: string;
-    device_id?: string;
-    ip?: string;
-    location?: string;
-    channel?: string;
-  }) =>
-    fetchAPI<LiveEnvelope>("/simulator/pay", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
 
   simulatorSimulate: (payload: { preset?: string; amount?: number }) =>
     fetchAPI<LiveEnvelope>("/simulator/simulate", {
@@ -679,60 +755,88 @@ export const api = {
       "/simulator/presets",
     ),
 
-  // ── Voice authentication ────────────────────────────
-  voicePending: () => fetchAPI<VoiceConfirmation[]>("/voice/pending"),
-
-  browserVoicePending: () => fetchAPI<VoiceConfirmation[]>("/voice/pending?browser_only=true"),
-
-  browserVoiceAudio: async (confirmationId: string, signal: AbortSignal) => {
-    const response = await fetch(
-      `${API_BASE}/voice/pending/${encodeURIComponent(confirmationId)}/audio`,
-      { signal },
-    );
-    if (!response.ok) {
-      const error = await response.json().catch(() => null);
-      throw new Error(error?.detail || "Couldn't load the Sarvam warning audio.");
-    }
-    return response.blob();
-  },
-
-  browserVoiceTranscribe: async (confirmationId: string, recording: Blob, signal: AbortSignal): Promise<BrowserVoiceTranscript> => {
-    const body = new FormData();
-    body.append("audio", recording);
-    const response = await fetch(`${API_BASE}/voice/pending/${encodeURIComponent(confirmationId)}/transcribe`, {
-      method: "POST",
-      body,
-      signal,
-    }).catch((error: unknown) => {
-      if (signal.aborted) throw error;
-      throw new Error("Microphone audio was recorded. Couldn't reach the transcription server.");
-    });
-    if (!response.ok) {
-      const error = await response.json().catch(() => null);
-      throw new Error(typeof error?.detail === "string" ? error.detail : "Couldn't transcribe your response.");
-    }
-    return response.json();
-  },
-
-  browserVoiceRespond: (confirmationId: string, speech: string) =>
-    fetchAPI<LiveEnvelope>(`/voice/respond/${encodeURIComponent(confirmationId)}`, {
-      method: "POST",
-      body: JSON.stringify({ speech }),
-    }),
+  // ── Voice: read-only for the bank ────────────────────
+  voicePending: () => fetchAPI<VoiceCheck[]>("/voice/pending"),
 
   voiceStats: () => fetchAPI<VoiceStats>("/voice/stats"),
 
-  voiceConfirmation: (confirmationId: string) =>
-    fetchAPI<VoiceConfirmation>(`/voice/pending/${encodeURIComponent(confirmationId)}`),
+  // ── Reviews, customers and the audit log ─────────────
+  reviews: (waiting: boolean, page: number) =>
+    fetchJson<Page<HeldPayment>>(`/api/bank/reviews?waiting=${waiting}&page=${page}`),
 
-  voiceConfirm: (confirmationId: string, confirmed: boolean, transcript = "", notes = "") =>
-    fetchAPI<LiveEnvelope>(`/voice/confirm/${encodeURIComponent(confirmationId)}`, {
-      method: "POST",
-      body: JSON.stringify({ confirmed, transcript, notes }),
-    }),
+  decideReview: (id: string, decision: Decision, note: string) =>
+    postJson<SimulatorHistoryItem>(`/api/bank/reviews/${encodeURIComponent(id)}/${decision}`, { note }),
 
-  voiceRetryCall: (confirmationId: string) =>
-    fetchAPI<VoiceConfirmation>(`/voice/call/initiate/${encodeURIComponent(confirmationId)}`, {
-      method: "POST",
-    }),
+  customers: (search: string, page: number) =>
+    fetchJson<Page<BankCustomer>>(`/api/bank/customers?${new URLSearchParams({ search, page: String(page) })}`),
+
+  customer: (id: string) => fetchJson<BankCustomerDetail>(`/api/bank/customers/${encodeURIComponent(id)}`),
+
+  setFrozen: (id: string, frozen: boolean) =>
+    postJson<BankCustomer>(`/api/bank/customers/${encodeURIComponent(id)}/${frozen ? "freeze" : "unfreeze"}`),
+
+  voiceChanges: () =>
+    fetchJson<Array<{ id: number; account_id: string; name: string; requested_at: string }>>("/api/bank/voice-changes"),
+
+  decideVoiceChange: (id: number, decision: Decision) => postJson(`/api/bank/voice-changes/${id}/${decision}`),
+
+  audit: (search: string, page: number) =>
+    fetchJson<Page<AuditEntry>>(`/api/bank/audit?${new URLSearchParams({ search, page: String(page) })}`),
+
+  // ── Customer app ─────────────────────────────────────
+  summary: () => fetchJson<AccountSummary>("/api/customer/summary"),
+
+  recentPayees: () => fetchJson<Payee[]>("/api/customer/payees"),
+
+  findPayee: (to: string) => postJson<Payee>("/api/customer/payees/lookup", { to }),
+
+  transactions: (filters: Record<string, string>, page: number) => {
+    const used = Object.entries(filters).filter(([, value]) => value);
+    return fetchJson<{ items: Payment[]; total: number; limit: number }>(
+      `/api/customer/transactions?${new URLSearchParams([...used, ["page", String(page)]])}`,
+    );
+  },
+
+  transaction: (id: string) => fetchJson<Payment>(`/api/customer/transactions/${encodeURIComponent(id)}`),
+
+  pay: (details: { to: string; amount_paise: number; remark: string; idempotency_key: string }) =>
+    postJson<Payment>("/api/customer/payments", details),
+
+  cancelPayment: (id: string) => postJson<Payment>(`/api/customer/payments/${encodeURIComponent(id)}/cancel`),
+
+  paymentAudio: async (id: string, signal: AbortSignal) => {
+    const response = await request(`/api/customer/payments/${encodeURIComponent(id)}/audio`, { signal });
+    if (!response.ok) throw new Error("Couldn't load the spoken instructions.");
+    return response.blob();
+  },
+
+  voiceChallenge: (id: string, signal: AbortSignal) =>
+    fetchJson<{ phrase: string; expires_in: number }>(
+      `/api/customer/payments/${encodeURIComponent(id)}/challenge`, { method: "POST", signal },
+    ),
+
+  voiceVerify: (id: string, recording: Blob) => {
+    const body = new FormData();
+    body.append("audio", recording, "response.wav");
+    return fetchJson<VoiceVerifyResult>(`/api/customer/payments/${encodeURIComponent(id)}/verify`, { method: "POST", body });
+  },
+
+  voiceChange: () => fetchJson<VoiceChange>("/api/customer/voice-change"),
+
+  requestVoiceChange: (password: string) => postJson<VoiceChange>("/api/customer/voice-change", { password }),
+
+  recordNewVoice: (recording: Blob, password: string) => {
+    const body = new FormData();
+    body.append("audio", recording, "voice.wav");
+    body.append("consent", "true");
+    body.append("password", password);
+    return fetchJson<VoiceChange>("/api/customer/voice-change/recording", { method: "POST", body });
+  },
+
+  voiceEnroll: (recording: Blob) => {
+    const body = new FormData();
+    body.append("audio", recording, "enrollment.wav");
+    body.append("consent", "true");
+    return fetchJson<{ kyc_status: string; speech_seconds: number }>("/api/customer/kyc/voice", { method: "POST", body });
+  },
 };

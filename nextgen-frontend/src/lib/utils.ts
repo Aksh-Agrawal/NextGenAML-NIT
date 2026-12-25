@@ -70,3 +70,18 @@ export function formatTimestamp(dateStr: string): string {
     return dateStr
   }
 }
+
+/** Date and time in India, for records that may be days old. */
+export const formatDateTime = (value: string | number) =>
+  new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
+
+/** Whole paise as rupees, for example ₹10,000.00. */
+export const formatPaise = (paise: number) =>
+  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(paise / 100);
+
+/** Whole paise from a typed amount such as "1,250.50", or null. Never uses fractions, so no paisa is lost. */
+export function parseRupees(text: string): number | null {
+  const parts = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(text.replace(/[,\s₹]/g, ""));
+  const paise = parts ? Number(parts[1]) * 100 + Number((parts[2] ?? "").padEnd(2, "0")) : 0;
+  return paise > 0 ? paise : null;
+}

@@ -20,7 +20,6 @@ const calendarMonths = [
 ];
 
 const riskLevels = [
-  { key: "critical", label: "Critical", color: "var(--accent-red)" },
   { key: "high", label: "High", color: "var(--accent-amber)" },
   { key: "medium", label: "Medium", color: "var(--risk-medium)" },
   { key: "low", label: "Low", color: "var(--accent-green)" },

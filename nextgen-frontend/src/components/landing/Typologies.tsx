@@ -156,61 +156,11 @@ const DormantIcon = ({ color }: { color: string }) => (
   </svg>
 );
 
-const KYCIcon = ({ color }: { color: string }) => (
-  <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
-    <rect
-      x="2"
-      y="6"
-      width="24"
-      height="16"
-      rx="2"
-      stroke={color}
-      strokeWidth="1.5"
-      fill="none"
-      strokeOpacity="0.6"
-    />
-    <circle cx="9" cy="14" r="3" stroke={color} strokeWidth="1.2" fill="none" />
-    <line
-      x1="15"
-      y1="11"
-      x2="24"
-      y2="11"
-      stroke={color}
-      strokeWidth="1.2"
-      strokeLinecap="round"
-      strokeOpacity="0.5"
-    />
-    <line
-      x1="15"
-      y1="14"
-      x2="22"
-      y2="14"
-      stroke={color}
-      strokeWidth="1.2"
-      strokeLinecap="round"
-      strokeOpacity="0.5"
-    />
-    {/* Warning triangle */}
-    <polygon points="19,18 25,18 22,13.5" fill="#FFAA00" />
-    <line
-      x1="22"
-      y1="14.5"
-      x2="22"
-      y2="16.5"
-      stroke="#0B0F19"
-      strokeWidth="1.2"
-      strokeLinecap="round"
-    />
-    <circle cx="22" cy="17.5" r="0.6" fill="#0B0F19" />
-  </svg>
-);
-
 const ICONS = [
   LayeringIcon,
   CircularIcon,
   StructuringIcon,
   DormantIcon,
-  KYCIcon,
 ];
 
 const fadeUp: Variants = {
@@ -253,7 +203,7 @@ export function Typologies() {
             marginBottom: "12px",
           }}
         >
-          GNN Pattern Detection
+          Pattern detection
         </p>
         <h2
           style={{
@@ -275,8 +225,8 @@ export function Typologies() {
             lineHeight: 1.65,
           }}
         >
-          Five money-laundering patterns identified by GNN graph traversal and
-          pattern-aware encoding
+          Four money-laundering patterns, found with rules over the network of
+          transfers
         </p>
       </motion.div>
 
@@ -288,7 +238,7 @@ export function Typologies() {
         variants={stagger}
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(5, 1fr)",
+          gridTemplateColumns: "repeat(4, 1fr)",
           gap: "16px",
         }}
         className="typologies-grid"
@@ -387,7 +337,7 @@ export function Typologies() {
       <style jsx>{`
         @media (max-width: 1200px) {
           .typologies-grid {
-            grid-template-columns: repeat(3, 1fr) !important;
+            grid-template-columns: repeat(2, 1fr) !important;
           }
         }
         @media (max-width: 768px) {

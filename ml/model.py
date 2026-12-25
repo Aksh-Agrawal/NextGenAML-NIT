@@ -98,11 +98,8 @@ class FallbackClassifier:
 
     def predict_proba(self, X: np.ndarray) -> np.ndarray:
         if not self._fitted:
-            # Return random-ish probabilities if not trained
-            rng = np.random.default_rng(42)
-            probs = rng.uniform(0, 0.3, size=(X.shape[0], 2))
-            probs[:, 0] = 1 - probs[:, 1]
-            return probs
+            # Nothing learned, so nothing is claimed: patterns and rules decide alone.
+            return np.tile([1.0, 0.0], (X.shape[0], 1))
         return self.model.predict_proba(X)
 
     @property
