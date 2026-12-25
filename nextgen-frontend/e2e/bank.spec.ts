@@ -42,7 +42,7 @@ test("bank staff approve and reject held payments, and the log shows both", asyn
 test("the console shows drafts and unmeasured numbers honestly", async ({ page }, info) => {
   await signInBank(page);
   await expect(page.getByText("Not measured")).toBeVisible();
-  await expect(page.locator(".workspace-model-label")).toHaveText(/^Scoring: /);
+  await expect(page.locator(".workspace-model-label")).toHaveText("Scoring: Boosted trees");
   const account = (await page.locator(".dashboard-account").first().textContent())!;
   await page.waitForTimeout(1500);
   await page.screenshot({ path: info.outputPath("dashboard.png") });
@@ -97,6 +97,7 @@ test("a freeze stops payments, and a voice change needs the bank", async ({ brow
   await page.getByRole("button", { name: "Pay ₹10.00" }).click();
   await expect(page.getByText("Payments from this account are paused. Contact your bank.")).toBeVisible();
   await bank.getByRole("button", { name: "Unfreeze account" }).click();
+  await expect(bank.getByRole("button", { name: "Freeze account", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Pay ₹10.00" }).click();
   await expect(page).toHaveURL(/\/app\/pay\?id=/);
   await expect(bank.getByRole("cell", { name: /^pending voice/ })).toBeVisible({ timeout: 15_000 });

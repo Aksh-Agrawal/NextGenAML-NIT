@@ -99,8 +99,9 @@ The server must serve the built pages itself (build `nextgen-frontend`, then sta
 
 ## Known limits
 
-- **The model is switched off after the first start.** The saved model is loaded without its list of accounts, so every model score is 0 and only the rules score accounts. The console then says "Scoring: Rules only".
-- **The search for dormant accounts stops too early.** It checks one account instead of all, so the Patterns page usually shows none. Accounts are still checked when they make a new payment.
+- The model learns from the `label` column of the transaction file, and an account's own labels also raise its score. High scores for labelled accounts are therefore no proof of accuracy.
+- The search for loops of accounts stops after 50 loops, and which 50 it finds can change at each start. Some risk scores therefore change after a restart, even with the same data.
+- If you install PyTorch, its model scores nothing after a restart, and the console then shows "Scoring: Rules only".
 - Voice matching does not detect recordings or cloned voices, and there is no second factor.
 - One server process only: SQLite, live updates and the simulator are not built for several.
 - The Monitor's live counters start at zero after a restart. Balances, history and waiting payments do not.

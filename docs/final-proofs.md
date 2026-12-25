@@ -17,7 +17,7 @@ What each check proves, and what it does not. Last run: 25 December 2026, on Win
 | Customers never receive AML information | `test_live_feed_is_private_and_carries_no_risk_data`, `test_spoken_prompt_uses_sarvam_and_never_mentions_risk`, `test_rejecting_moves_nothing_and_stays_neutral`. The browser payment test searches every screen and live message for AML words |
 | The bank approves and rejects, and both are in the audit log | Browser: "bank staff approve and reject held payments, and the log shows both". `test_risky_customer_payment_is_approved_by_the_bank`, `test_rejecting_moves_nothing_and_stays_neutral` |
 | The seed creates only two logins and can run again | `test_seed_creates_exactly_two_logins`, `test_seeding_again_changes_nothing`, `test_command_reads_passwords_from_the_environment_and_never_prints_them` |
-| Tests, type check and production build pass | `pytest tests`: 175 passed. `npm run test:e2e`: 11 passed. `npx tsc --noEmit` and `npm run build`: no errors |
+| Tests, type check and production build pass | `pytest tests`: 178 passed. `npm run test:e2e`: 11 passed. `npx tsc --noEmit` and `npm run build`: no errors |
 
 Not checked: Docker (not installed on this computer), a real deployment, and phones.
 
