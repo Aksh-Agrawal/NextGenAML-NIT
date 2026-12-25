@@ -322,6 +322,7 @@ class SimulatorService:
         """Execute one UPI payment through the full pipeline. Returns envelope."""
         start = time.perf_counter()
         tx = dict(tx)
+        require_voice = tx.pop("require_voice", False)
         tx.setdefault("transaction_id", self._new_tx_id())
         tx.setdefault("timestamp", datetime.now(timezone.utc).isoformat())
         tx.setdefault("currency", "INR")
@@ -366,15 +367,19 @@ class SimulatorService:
             alert = self._create_transaction_alert(
                 tx, tx_risk, reason="Manual review required before settlement"
             )
-        elif settings.VOICE_AUTH_ENABLED and tx_risk["score"] >= settings.VOICE_AUTH_THRESHOLD:
+        elif settings.VOICE_AUTH_ENABLED and (
+            require_voice or tx_risk["score"] >= settings.VOICE_AUTH_THRESHOLD
+        ):
+            flagged = tx_risk["score"] >= settings.VOICE_AUTH_THRESHOLD
             tx["status"] = "pending_voice_confirmation"
             tx["voice_status"] = "pending"
             tx["voice_notes"] = "Funds held pending the payer's in-browser voice confirmation."
-            alert = self._create_transaction_alert(
-                tx, tx_risk, reason="Voice confirmation required before settlement"
-            )
+            if flagged:
+                alert = self._create_transaction_alert(
+                    tx, tx_risk, reason="Voice confirmation required before settlement"
+                )
             if self.voice_auth_service is not None:
-                confirmation = self.voice_auth_service.hold_transaction(tx, tx_risk)
+                confirmation = self.voice_auth_service.hold_transaction(tx, tx_risk, flagged=flagged)
                 tx["confirmation_id"] = confirmation.confirmation_id
                 tx["voice_call_sid"] = confirmation.call_sid
                 tx["voice_prompt"] = confirmation.prompt
@@ -444,13 +449,20 @@ class SimulatorService:
                 self.wallet.record(tx)
                 scores = self._rescore([sender, receiver])
                 self._update_high_risk(scores)
-                adjusted_risk = self._voice_adjusted_risk(confirmation["tx_risk"])
+                adjusted_risk = self._voice_confirmed_risk(confirmation["tx_risk"])
         else:
             tx["status"] = "withdrawn"
-            tx["failure_reason"] = "Customer denied transaction during voice confirmation"
+            mismatch = confirmation["outcome"] == "voice_mismatch"
+            tx["failure_reason"] = (
+                "Voice did not match the account holder" if mismatch
+                else "Customer denied transaction during voice confirmation"
+            )
             adjusted_risk = dict(confirmation["tx_risk"])
-            adjusted_risk["flags"] = list(dict.fromkeys(adjusted_risk.get("flags", []) + ["voice_denied"]))
-            adjusted_risk["reason"] = "Customer denied transaction; funds were not moved"
+            flag = "voice_mismatch" if mismatch else "voice_denied"
+            adjusted_risk["flags"] = list(dict.fromkeys(adjusted_risk.get("flags", []) + [flag]))
+            adjusted_risk["reason"] = f"{tx['failure_reason']}; funds were not moved"
+            if mismatch:
+                alert = self._create_transaction_alert(tx, adjusted_risk, reason=tx["failure_reason"])
 
         record = self._build_history_record(tx, adjusted_risk, scores)
         self._upsert_history(record)
@@ -492,15 +504,11 @@ class SimulatorService:
                 self._history = self._history[:2000]
 
     @staticmethod
-    def _voice_adjusted_risk(tx_risk: dict) -> dict:
-        score = min(float(tx_risk.get("score", 0)) * 0.45, 35.0)
-        level = "medium" if score >= 30 else "low"
-        adjusted = dict(tx_risk)
-        adjusted["score"] = round(score, 1)
-        adjusted["level"] = level
-        adjusted["flags"] = list(dict.fromkeys(adjusted.get("flags", []) + ["voice_confirmed"]))
-        adjusted["reason"] = "Customer confirmed transaction by voice; risk reduced"
-        return adjusted
+    def _voice_confirmed_risk(tx_risk: dict) -> dict:
+        """A voice match shows who is speaking. It does not lower laundering risk."""
+        confirmed = dict(tx_risk)
+        confirmed["flags"] = list(dict.fromkeys(confirmed.get("flags", []) + ["voice_confirmed"]))
+        return confirmed
 
     # ── Envelope helpers ───────────────────────────────
     def _new_tx_id(self) -> str:

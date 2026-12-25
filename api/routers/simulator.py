@@ -9,6 +9,7 @@ import random
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 from loguru import logger
 
+from api.config import settings
 from api.schemas import (
     SimulatorPayRequest,
     SimulatorSimulateRequest,
@@ -41,6 +42,11 @@ async def pay(req: SimulatorPayRequest):
         tx = service.prepare_payment(req)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    if settings.VOICE_AUTH_ENABLED and settings.VOICE_MATCH_ALL_PAYMENTS:
+        voice = service.voice_auth_service
+        if voice is None or not voice.matcher.is_enrolled(tx["sender"]):
+            raise HTTPException(status_code=409, detail=f"Enrol {tx['sender']}'s voice before paying from this account.")
+        tx["require_voice"] = True
     return await service.publish(tx)
 
 

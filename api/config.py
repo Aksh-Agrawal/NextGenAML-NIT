@@ -58,6 +58,19 @@ class Settings:
     )
     VOICE_AUTH_RETRY_SECONDS: int = int(os.getenv("VOICE_AUTH_RETRY_SECONDS", "300"))
     VOICE_AUTH_LANGUAGE: str = os.getenv("VOICE_AUTH_LANGUAGE", "hi-IN,en-IN")
+    # Voice matching (CAM++ via sherpa-onnx). See scripts/setup_voice_match.py.
+    VOICE_MATCH_ALL_PAYMENTS: bool = os.getenv("VOICE_MATCH_ALL_PAYMENTS", "true").strip().lower() in (
+        "1", "true", "yes", "on",
+    )
+    VOICE_MATCH_MODEL_PATH: Path = Path(os.getenv(
+        "VOICE_MATCH_MODEL_PATH",
+        str(BASE_DIR / "models" / "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"),
+    ))
+    VOICE_MATCH_THRESHOLD: float = float(os.getenv("VOICE_MATCH_THRESHOLD", "0.6"))
+    VOICE_MATCH_MAX_ATTEMPTS: int = int(os.getenv("VOICE_MATCH_MAX_ATTEMPTS", "3"))
+    VOICE_MATCH_CHALLENGE_SECONDS: int = int(os.getenv("VOICE_MATCH_CHALLENGE_SECONDS", "60"))
+    VOICEPRINT_KEY: str = os.getenv("VOICEPRINT_KEY", "")
+    VOICEPRINT_DB_PATH: Path = Path(os.getenv("VOICEPRINT_DB_PATH", str(DATA_DIR / "voiceprints.db")))
     SARVAM_API_KEY: str = os.getenv("SARVAM_API_KEY", "")
     SARVAM_TTS_MODEL: str = os.getenv("SARVAM_TTS_MODEL", "bulbul:v4-flash")
     if SARVAM_TTS_MODEL == "bulbul:v2":

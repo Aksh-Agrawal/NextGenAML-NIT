@@ -157,3 +157,19 @@ Notes:
 ---
 
 > Built for X-Bank of India Hackathon – Problem Statement 3
+
+## Voice matching for payments
+
+Every payment from the UPI phone needs the payer's enrolled voice. Preset and stream traffic is only held when it is risky.
+
+1. `pip install -r requirements.txt`
+2. `python scripts/setup_voice_match.py` downloads the CAM++ model (about 30 MB) and prints the lines to add to `.env`.
+3. Restart the API, open the simulator, choose an account and record its voice. The operator token is `API_SECRET_TOKEN`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `VOICE_MATCH_ALL_PAYMENTS` | `true` | `false` asks for a voice only on risky payments |
+| `VOICE_MATCH_THRESHOLD` | `0.6` | Similarity needed. This is a starting value; tune it with your own users |
+| `VOICE_MATCH_MAX_ATTEMPTS` | `3` | Mismatches before the payment is stopped |
+
+This is a prototype control. It has no cloned-voice detection and no second factor, so do not use it for real money.

@@ -22,10 +22,16 @@ import { LiveTimeline } from "@/components/simulator/LiveTimeline";
 import { StreamControls } from "@/components/simulator/StreamControls";
 import { PresetPicker } from "@/components/simulator/PresetPicker";
 import { HistoryTable } from "@/components/simulator/HistoryTable";
+import { VoiceEnrollment } from "@/components/simulator/VoiceEnrollment";
 import { AlertToast } from "@/components/simulator/AlertToast";
 import { formatAmount } from "@/lib/utils";
 
 const browserCallsKey = ["simulatorBrowserVoicePending"];
+
+function paymentError(error: unknown): string {
+  const detail = /^API error \d+: \{"detail":"(.*)"\}$/.exec(error instanceof Error ? error.message : "")?.[1];
+  return detail ?? `Payment error: ${String(error)}`;
+}
 
 export default function SimulatorPage() {
   const queryClient = useQueryClient();
@@ -54,6 +60,7 @@ export default function SimulatorPage() {
   const [recipientId, setRecipientId] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [payResult, setPayResult] = useState<PayResult | null>(null);
+  const [checkingCall, setCheckingCall] = useState<VoiceConfirmation | null>(null);
   const [voiceTestId, setVoiceTestId] = useState<string>("");
   const [streamStatus, setStreamStatus] = useState<SimulatorStreamState | null>(
     null,
@@ -130,28 +137,29 @@ export default function SimulatorPage() {
       });
       await showPaymentResult(env);
     } catch (error) {
-      setPayResult({ ok: false, message: `Payment error: ${String(error)}` });
+      setPayResult({ ok: false, message: paymentError(error) });
     } finally {
       setBusy(false);
     }
   };
 
-  const handleVoiceDecision = async (id: string, transcript?: string) => {
+  const handleVoiceDecided = async (id: string, env: LiveEnvelope) => {
+    await queryClient.cancelQueries({ queryKey: browserCallsKey });
+    queryClient.setQueryData<VoiceConfirmation[]>(browserCallsKey, (calls) =>
+      calls?.filter((call) => call.confirmation_id !== id),
+    );
+    setCheckingCall(null);
+    await showPaymentResult(env);
+  };
+
+  const handleVoiceCancel = async (id: string) => {
+    let env: LiveEnvelope;
     try {
-      const env = transcript
-        ? await api.browserVoiceRespond(id, transcript)
-        : await api.voiceConfirm(id, false);
-      await queryClient.cancelQueries({ queryKey: browserCallsKey });
-      queryClient.setQueryData<VoiceConfirmation[]>(browserCallsKey, (calls) =>
-        calls?.filter((call) => call.confirmation_id !== id),
-      );
-      await showPaymentResult(env);
-    } catch (error) {
-      if (error instanceof Error && error.message.startsWith("API error 422:")) {
-        throw new Error("Say confirm or cancel. The payment is still on hold.");
-      }
-      throw new Error("Couldn't verify the payment. Try again.");
+      env = await api.voiceConfirm(id, false);
+    } catch {
+      throw new Error("Couldn't cancel the payment. Try again.");
     }
+    await handleVoiceDecided(id, env);
   };
 
   const voiceTestAccounts = accounts.filter((a) => a.risk_score >= 70);
@@ -171,7 +179,7 @@ export default function SimulatorPage() {
       });
       await showPaymentResult(env);
     } catch (error) {
-      setPayResult({ ok: false, message: `Payment error: ${String(error)}` });
+      setPayResult({ ok: false, message: paymentError(error) });
     } finally {
       setBusy(false);
     }
@@ -244,7 +252,7 @@ export default function SimulatorPage() {
       {/* Live stats */}
       <LiveStats stats={stats} />
 
-      <div className={`grid gap-4 ${pendingInPhone.length
+      <div className={`grid gap-4 ${checkingCall || pendingInPhone.length
         ? "lg:grid-cols-[minmax(36rem,3fr)_minmax(0,2fr)]"
         : "lg:grid-cols-[minmax(20.5rem,1fr)_minmax(0,2fr)]"}`}>
         {/* Left column – phone + stream */}
@@ -325,11 +333,15 @@ export default function SimulatorPage() {
               busy={busy}
               lastResult={payResult}
               onPay={handlePay}
-              voiceCall={pendingInPhone[0]}
+              voiceCall={checkingCall ?? pendingInPhone[0]}
               pendingCallCount={pendingInPhone.length}
-              onVoiceDecision={handleVoiceDecision}
+              onVoiceDecided={handleVoiceDecided}
+              onVoiceCancel={handleVoiceCancel}
+              onVoiceChecking={setCheckingCall}
             />
           </motion.div>
+
+          {selected && <VoiceEnrollment key={selected.account_id} account={selected} />}
 
           <motion.div
             className="card p-4"

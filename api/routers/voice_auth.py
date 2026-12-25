@@ -2,32 +2,26 @@
 
 from __future__ import annotations
 
+import asyncio
+import hmac
+
 import httpx
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from api.speaker_verification import RecordingRejected, VoiceMatchUnavailable, read_wav
+
 router = APIRouter(prefix="/voice", tags=["Voice Auth"])
 
-RESPONSE_AUDIO_EXTENSIONS = {
-    "audio/webm": "webm",
-    "video/webm": "webm",
-    "audio/ogg": "ogg",
-    "audio/mp4": "m4a",
-    "audio/aac": "aac",
-    "audio/wav": "wav",
-}
-MAX_RESPONSE_AUDIO_BYTES = 2 * 1024 * 1024
+MAX_RESPONSE_AUDIO_BYTES = 1024 * 1024        # about 30 seconds
+MAX_ENROLL_AUDIO_BYTES = 6 * 1024 * 1024      # about 3 minutes
 
 
 class VoiceDecisionRequest(BaseModel):
     confirmed: bool
     transcript: str = ""
     notes: str = ""
-
-
-class VoiceSpeechRequest(BaseModel):
-    speech: str = ""
 
 
 def _voice():
@@ -68,32 +62,92 @@ def voice_stats():
     return _voice().stats()
 
 
-@router.post("/pending/{confirmation_id}/transcribe")
-async def transcribe_response(confirmation_id: str, audio: UploadFile = File(...)):
-    voice = _voice()
-    item = voice.get(confirmation_id)
-    if not item or item["transport"] != "browser" or item["outcome"] is not None:
-        raise HTTPException(status_code=404, detail="This payment is no longer waiting for a voice response.")
-    if not voice.sarvam.configured:
-        raise HTTPException(status_code=503, detail="Speech transcription is unavailable on this server.")
-
-    content_type = (audio.content_type or "").split(";", 1)[0].lower().strip()
-    extension = RESPONSE_AUDIO_EXTENSIONS.get(content_type)
-    if extension is None:
-        raise HTTPException(status_code=415, detail="This browser recorded audio in an unsupported format.")
-    recording = await audio.read(MAX_RESPONSE_AUDIO_BYTES + 1)
+async def _read_wav(audio: UploadFile, limit: int) -> bytes:
+    recording = await audio.read(limit + 1)
     if not recording:
         raise HTTPException(status_code=422, detail="The microphone recording was empty.")
-    if len(recording) > MAX_RESPONSE_AUDIO_BYTES:
+    if len(recording) > limit:
         raise HTTPException(status_code=413, detail="The microphone recording was too large.")
-
     try:
-        transcript = await voice.sarvam.speech_to_text(
-            recording, language_code="en-IN", filename=f"response.{extension}", content_type=content_type,
-        )
-    except (httpx.HTTPError, ValueError, RuntimeError):
-        raise HTTPException(status_code=502, detail="Microphone audio was recorded. Sarvam could not transcribe it.") from None
-    return {"transcript": transcript, "decision": voice.classify_browser_response(transcript)}
+        read_wav(recording)
+    except RecordingRejected as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return recording
+
+
+def _require_operator(token: str) -> None:
+    """Only the KYC operator may link a voice to an account."""
+    expected = _voice().settings.API_SECRET_TOKEN
+    if expected in {"", "changeme_in_production"}:
+        raise HTTPException(status_code=503, detail="Set API_SECRET_TOKEN on the server before enrolling voices.")
+    if not hmac.compare_digest(token.encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="The operator token is wrong.")
+
+
+@router.get("/enrollments")
+def list_enrollments():
+    matcher = _voice().matcher
+    return {"problem": matcher.problem(), "accounts": matcher.list_enrolled()}
+
+
+@router.post("/enrollments/{account_id}")
+async def enroll_voice(
+    account_id: str,
+    audio: UploadFile = File(...),
+    consent: bool = Form(False),
+    x_operator_token: str = Header(""),
+):
+    """Create or replace an account's voiceprint from a KYC recording."""
+    _require_operator(x_operator_token)
+    voice = _voice()
+    if voice.simulator.wallet.get(account_id) is None:
+        raise HTTPException(status_code=404, detail="Unknown account")
+    if not consent:
+        raise HTTPException(status_code=422, detail="The account holder must agree to voice enrolment.")
+    recording = await _read_wav(audio, MAX_ENROLL_AUDIO_BYTES)
+    try:
+        return await asyncio.to_thread(voice.matcher.enroll, account_id, recording)
+    except RecordingRejected as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except VoiceMatchUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+
+
+@router.delete("/enrollments/{account_id}")
+def delete_enrollment(account_id: str, x_operator_token: str = Header("")):
+    _require_operator(x_operator_token)
+    if not _voice().matcher.delete(account_id):
+        raise HTTPException(status_code=404, detail="This account has no enrolled voice.")
+    return {"deleted": account_id.upper()}
+
+
+@router.post("/pending/{confirmation_id}/challenge")
+def voice_challenge(confirmation_id: str):
+    try:
+        return _voice().new_challenge(confirmation_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Unknown confirmation") from None
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+
+
+@router.post("/pending/{confirmation_id}/verify")
+async def verify_response(confirmation_id: str, audio: UploadFile = File(...)):
+    """The only way to approve a held browser payment."""
+    voice = _voice()
+    if voice.get(confirmation_id) is None:
+        raise HTTPException(status_code=404, detail="Unknown confirmation")
+    if not voice.sarvam.configured:
+        raise HTTPException(status_code=503, detail="Set SARVAM_API_KEY on the server to check spoken responses.")
+    recording = await _read_wav(audio, MAX_RESPONSE_AUDIO_BYTES)
+    try:
+        return await voice.verify_in_browser(confirmation_id, recording)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except VoiceMatchUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    except (httpx.HTTPError, RuntimeError):
+        raise HTTPException(status_code=502, detail="Sarvam could not transcribe the recording. Try again.") from None
 
 
 @router.post("/call/initiate/{confirmation_id}")
@@ -117,16 +171,6 @@ async def confirm_transaction(confirmation_id: str, req: VoiceDecisionRequest):
             transcript=req.transcript,
             analyst_notes=req.notes,
         )
-    except KeyError:
-        raise HTTPException(status_code=404, detail="Unknown confirmation")
-    except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e))
-
-
-@router.post("/respond/{confirmation_id}")
-async def respond_from_browser(confirmation_id: str, req: VoiceSpeechRequest):
-    try:
-        return await _voice().resolve_in_browser(confirmation_id, req.speech)
     except KeyError:
         raise HTTPException(status_code=404, detail="Unknown confirmation")
     except ValueError as e:

@@ -294,7 +294,9 @@ export interface VoiceConfirmation {
   customer_phone: string;
   status: string;
   transport?: "browser";
-  demo_voice_match?: "matched" | "mismatch" | null;
+  voice_score?: number | null;
+  voice_mismatches?: number;
+  flagged?: boolean;
   attempts: number;
   call_sid?: string | null;
   prompt: string;
@@ -314,9 +316,18 @@ export interface VoiceStats {
   no_answer: number;
 }
 
-export interface BrowserVoiceTranscript {
+export interface VoiceVerifyResult {
+  status: "approved" | "cancelled" | "stopped" | "mismatch" | "retry";
+  message: string;
   transcript: string;
-  decision: "confirmed" | "denied" | "unclear";
+  score: number | null;
+  threshold: number;
+  envelope: LiveEnvelope | null;
+}
+
+export interface VoiceEnrollments {
+  problem: string | null;
+  accounts: Array<{ account_id: string; enrolled_at: string }>;
 }
 
 export interface SimulatorPresetInfo {
@@ -345,6 +356,18 @@ async function fetchAPI<T>(path: string, options?: RequestInit): Promise<T> {
   if (!response.ok) {
     const err = await response.text();
     throw new Error(`API error ${response.status}: ${err}`);
+  }
+  return response.json();
+}
+
+async function fetchVoice<T>(path: string, options?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_BASE}/voice${path}`, options).catch((error: unknown) => {
+    if (options?.signal?.aborted) throw error;
+    throw new Error("Couldn't reach the voice server. Check that the API is running.");
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new Error(typeof error?.detail === "string" ? error.detail : "The voice request failed. Try again.");
   }
   return response.json();
 }
@@ -696,29 +719,30 @@ export const api = {
     return response.blob();
   },
 
-  browserVoiceTranscribe: async (confirmationId: string, recording: Blob, signal: AbortSignal): Promise<BrowserVoiceTranscript> => {
+  voiceChallenge: (confirmationId: string, signal: AbortSignal) =>
+    fetchVoice<{ phrase: string; expires_in: number }>(
+      `/pending/${encodeURIComponent(confirmationId)}/challenge`, { method: "POST", signal },
+    ),
+
+  voiceVerify: (confirmationId: string, recording: Blob) => {
     const body = new FormData();
-    body.append("audio", recording);
-    const response = await fetch(`${API_BASE}/voice/pending/${encodeURIComponent(confirmationId)}/transcribe`, {
-      method: "POST",
-      body,
-      signal,
-    }).catch((error: unknown) => {
-      if (signal.aborted) throw error;
-      throw new Error("Microphone audio was recorded. Couldn't reach the transcription server.");
-    });
-    if (!response.ok) {
-      const error = await response.json().catch(() => null);
-      throw new Error(typeof error?.detail === "string" ? error.detail : "Couldn't transcribe your response.");
-    }
-    return response.json();
+    body.append("audio", recording, "response.wav");
+    return fetchVoice<VoiceVerifyResult>(
+      `/pending/${encodeURIComponent(confirmationId)}/verify`, { method: "POST", body },
+    );
   },
 
-  browserVoiceRespond: (confirmationId: string, speech: string) =>
-    fetchAPI<LiveEnvelope>(`/voice/respond/${encodeURIComponent(confirmationId)}`, {
-      method: "POST",
-      body: JSON.stringify({ speech }),
-    }),
+  voiceEnrollments: () => fetchVoice<VoiceEnrollments>("/enrollments"),
+
+  voiceEnroll: (accountId: string, recording: Blob, operatorToken: string) => {
+    const body = new FormData();
+    body.append("audio", recording, "enrollment.wav");
+    body.append("consent", "true");
+    return fetchVoice<{ account_id: string; speech_seconds: number }>(
+      `/enrollments/${encodeURIComponent(accountId)}`,
+      { method: "POST", body, headers: { "X-Operator-Token": operatorToken } },
+    );
+  },
 
   voiceStats: () => fetchAPI<VoiceStats>("/voice/stats"),
 

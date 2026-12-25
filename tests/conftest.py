@@ -5,12 +5,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest
 
+from api.config import settings
 from graph_db.manager import GraphManager
 from ml.inference import InferenceEngine
 from ml.risk_engine import RiskEngine
 from simulator.alert_registry import AlertRegistry
 from simulator.ledger import JsonlLedger
 from simulator.service import SimulatorService
+
+
+@pytest.fixture(autouse=True)
+def voice_only_for_risky_payments(monkeypatch):
+    """Most tests pay without a voiceprint; test_voice_match.py covers the strict default."""
+    monkeypatch.setattr(settings, "VOICE_MATCH_ALL_PAYMENTS", False)
 
 
 @pytest.fixture(scope="session")

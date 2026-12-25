@@ -13,7 +13,7 @@ import {
   WifiOff,
   Wallet,
 } from "lucide-react";
-import type { SimulatorAccount, VoiceConfirmation as BrowserCall } from "@/lib/api";
+import type { LiveEnvelope, SimulatorAccount, VoiceConfirmation as BrowserCall } from "@/lib/api";
 import { formatAmount } from "@/lib/utils";
 import { VoiceConfirmation } from "./VoiceConfirmation";
 
@@ -30,7 +30,9 @@ interface UpiPhoneProps {
   onPay: (amount: number) => void | Promise<void>;
   voiceCall?: BrowserCall;
   pendingCallCount: number;
-  onVoiceDecision: (confirmationId: string, transcript?: string) => Promise<void>;
+  onVoiceDecided: (confirmationId: string, envelope: LiveEnvelope) => Promise<void>;
+  onVoiceCancel: (confirmationId: string) => Promise<void>;
+  onVoiceChecking: (call: BrowserCall | null) => void;
 }
 
 export function UpiPhone({
@@ -41,7 +43,9 @@ export function UpiPhone({
   onPay,
   voiceCall,
   pendingCallCount,
-  onVoiceDecision,
+  onVoiceDecided,
+  onVoiceCancel,
+  onVoiceChecking,
 }: UpiPhoneProps) {
   const [amount, setAmount] = useState("");
   const paying = useRef(false);
@@ -383,8 +387,9 @@ export function UpiPhone({
       key={voiceCall.confirmation_id}
       confirmation={voiceCall}
       pendingCount={pendingCallCount}
-      onResponse={(transcript) => onVoiceDecision(voiceCall.confirmation_id, transcript)}
-      onCancel={() => onVoiceDecision(voiceCall.confirmation_id)}
+      onDecided={(envelope) => onVoiceDecided(voiceCall.confirmation_id, envelope)}
+      onCancel={() => onVoiceCancel(voiceCall.confirmation_id)}
+      onChecking={(checking) => onVoiceChecking(checking ? voiceCall : null)}
       renderPhone={renderPhone}
     />
   ) : renderPhone();
