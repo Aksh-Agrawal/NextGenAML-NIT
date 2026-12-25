@@ -4,7 +4,10 @@ import { useEffect, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type Profile } from "@/lib/api";
 
-export const homeFor = (role: Profile["role"]) => (role === "bank_admin" ? "/bank" : "/app");
+export function homeFor({ role, kyc_status }: Profile) {
+  if (role === "bank_admin") return "/bank";
+  return kyc_status === "active" ? "/app" : "/app/kyc";
+}
 
 export function useProfile() {
   return useQuery({ queryKey: ["me"], queryFn: api.me });
@@ -27,7 +30,7 @@ export function SessionGuard({ role, children }: { role: Profile["role"]; childr
   const wrongSide = profile && profile.role !== role;
 
   useEffect(() => {
-    if (wrongSide) window.location.replace(homeFor(profile.role));
+    if (wrongSide) window.location.replace(homeFor(profile));
   }, [wrongSide, profile]);
 
   useEffect(() => {

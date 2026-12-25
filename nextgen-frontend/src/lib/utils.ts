@@ -70,3 +70,7 @@ export function formatTimestamp(dateStr: string): string {
     return dateStr
   }
 }
+
+/** Whole paise as rupees, for example ₹10,000.00. */
+export const formatPaise = (paise: number) =>
+  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(paise / 100);

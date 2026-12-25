@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Link from "next/link";
+import { QRCodeSVG } from "qrcode.react";
 import { signOut, useProfile } from "@/components/SessionGuard";
 import { api } from "@/lib/api";
 
@@ -33,8 +35,19 @@ export default function ProfilePage() {
       <dl className="customer-panel profile-list">
         <div><dt>Name</dt><dd>{profile.name}</dd></div>
         <div><dt>Customer ID</dt><dd>{profile.login_id}</dd></div>
-        <div><dt>Voice KYC (demo)</dt><dd>{profile.kyc_status === "active" ? "Done" : "Not done yet"}</dd></div>
+        <div><dt>Voice KYC (demo)</dt><dd>{profile.kyc_status === "active" ? "Done" : <Link href="/app/kyc">Set up my voice</Link>}</dd></div>
       </dl>
+      {profile.upi_id && profile.kyc_status === "active" && (
+        <section className="customer-panel upi-panel">
+          <h2>Your UPI ID</h2>
+          <QRCodeSVG
+            value={`upi://pay?${new URLSearchParams({ pa: profile.upi_id, pn: profile.name, cu: "INR" })}`}
+            size={176} marginSize={2} title={`QR code for ${profile.upi_id}`}
+          />
+          <strong>{profile.upi_id}</strong>
+          <p>This is a demo ID. It can&apos;t receive real money.</p>
+        </section>
+      )}
       <section className="customer-panel">
         <h2>Change password</h2>
         <form method="post" className="account-form" onSubmit={changePassword}>

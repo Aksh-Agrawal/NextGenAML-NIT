@@ -12,7 +12,8 @@ export default defineConfig({
   timeout: 60_000,
   fullyParallel: true,
   workers: 3,
-  use: { ...devices["Desktop Chrome"], channel: "chrome", baseURL: `http://127.0.0.1:${PORT}`, screenshot: "only-on-failure" },
+  use: { ...devices["Desktop Chrome"], channel: "chrome", baseURL: `http://127.0.0.1:${PORT}`, screenshot: "only-on-failure",
+    launchOptions: { args: ["--use-fake-device-for-media-stream"] } },
   webServer: {
     command: `"${process.platform === "win32" ? "../.venv/Scripts/python" : "../.venv/bin/python"}" e2e/server.py ${PORT}`,
     url: `http://127.0.0.1:${PORT}/api/health`,

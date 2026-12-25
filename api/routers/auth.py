@@ -56,6 +56,8 @@ def _profile(user: User) -> dict:
         "login_id": user.login_id,
         "name": user.account.name if user.account else "Bank admin",
         "kyc_status": user.account.kyc_status if user.account else None,
+        "upi_id": user.account.upi_id if user.account else None,
+        "balance_paise": user.account.balance_paise if user.account else None,
     }
 
 

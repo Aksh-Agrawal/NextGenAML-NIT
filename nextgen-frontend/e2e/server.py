@@ -15,9 +15,38 @@ from api.config import settings  # noqa: E402
 settings.SIMULATOR_LEDGER_PATH = data / "ledger.jsonl"
 settings.SIMULATOR_ALERTS_PATH = data / "alerts.jsonl"
 
+import numpy as np  # noqa: E402
 import uvicorn  # noqa: E402
-from api.main import app  # noqa: E402
+from cryptography.fernet import Fernet  # noqa: E402
+from api import speaker_verification  # noqa: E402
+from api.main import app, voice_auth_service  # noqa: E402
 from scripts.seed_users import seed  # noqa: E402
+
+
+
+class StandInModel:
+    """Every recording gives the same voice. The real model is not tested here."""
+    def create_stream(self):
+        return self
+
+    def accept_waveform(self, sample_rate, waveform):
+        pass
+
+    def input_finished(self):
+        pass
+
+    def is_ready(self, stream):
+        return True
+
+    def compute(self, stream):
+        return np.ones(8)
+
+
+settings.VOICEPRINT_KEY = Fernet.generate_key().decode()
+voice_auth_service.matcher._extractor = StandInModel()
+# Chrome's test microphone beeps, and the tests cannot wait two real minutes.
+speaker_verification.ENROLL_CHUNK_SECONDS = 1
+speaker_verification.MIN_ENROLL_SPEECH_SECONDS = 2
 
 seed()
 uvicorn.run(app, host="127.0.0.1", port=int(sys.argv[1]), log_level="warning")

@@ -179,6 +179,8 @@ export interface Profile {
   login_id: string;
   name: string;
   kyc_status: "pending" | "active" | null;
+  upi_id: string | null;
+  balance_paise: number | null;
 }
 
 export interface BankStatus {
@@ -368,6 +370,12 @@ async function fetchAPI<T>(path: string, options?: RequestInit): Promise<T> {
   return response.json();
 }
 
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 /** Calls whose error message is shown to the person using the page. */
 async function fetchJson<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await request(path, options).catch((error: unknown) => {
@@ -377,7 +385,7 @@ async function fetchJson<T>(path: string, options?: RequestInit): Promise<T> {
   if (!response.ok) {
     const error = await response.json().catch(() => null);
     const detail = Array.isArray(error?.detail) ? error.detail[0]?.msg?.replace(/^Value error, /, "") : error?.detail;
-    throw new Error(typeof detail === "string" ? detail : "Something went wrong. Try again.");
+    throw new ApiError(typeof detail === "string" ? detail : "Something went wrong. Try again.", response.status);
   }
   return response.json();
 }

@@ -40,3 +40,12 @@ export async function toWav(recording: Blob): Promise<Blob> {
   }
   return new Blob([view], { type: "audio/wav" });
 }
+
+export function microphoneError(error: unknown): string {
+  if (error instanceof DOMException) {
+    if (error.name === "NotAllowedError") return "Microphone access was blocked. Allow it for this site, then retry.";
+    if (error.name === "NotFoundError") return "No microphone was found. Connect one, then retry.";
+    if (error.name === "NotReadableError") return "Couldn't open the microphone. Check the input device and retry.";
+  }
+  return error instanceof Error ? error.message : "Couldn't record your response. Retry the microphone.";
+}

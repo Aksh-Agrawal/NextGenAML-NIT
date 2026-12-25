@@ -62,6 +62,7 @@
   cursor: pointer;
 }
 .account-form button:disabled { opacity: .6; cursor: progress; }
+.customer .customer-button:disabled, .quiet-button:disabled { opacity: .5; cursor: not-allowed; }
 .form-error { color: var(--danger); font-size: 14px; }
 .form-ok { color: var(--success); font-size: 14px; }
 
@@ -113,7 +114,7 @@
 .note-card strong { font-size: clamp(30px, 9vw, 40px); font-variant-numeric: tabular-nums; letter-spacing: .02em; line-height: 1.15; }
 .note-card button { min-height: 44px; margin-top: 16px; padding: 0 18px; border: 1px solid var(--ink); border-radius: 10px; background: var(--paper); color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
 .kyc-tag { margin-top: 40px; padding: 5px 10px; border-radius: 4px; background: var(--marigold); font-size: 14px; font-weight: 600; }
-.kyc-tag--done { background: var(--success); color: #fff; }
+.note-card .note-foot { margin-top: 32px; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
 
 .customer-panel { display: grid; gap: 12px; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--field); }
 .customer-panel p:not([class]) { max-width: 60ch; color: var(--ink-soft); }
@@ -121,6 +122,17 @@
 .profile-list dt { color: var(--ink-soft); }
 .profile-list dd { font-weight: 600; overflow-wrap: anywhere; }
 .quiet-button { min-height: 48px; border: 1px solid var(--note-line); border-radius: 10px; background: transparent; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+
+.customer-main > p { color: var(--ink-soft); }
+.customer-panel ul { display: grid; gap: 8px; padding-left: 20px; list-style: disc; }
+.consent { display: flex; align-items: flex-start; gap: 12px; cursor: pointer; }
+.consent input { flex: 0 0 22px; height: 22px; accent-color: var(--ink); }
+.record-time { font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.record-time span { font-size: 18px; font-weight: 400; color: var(--ink-soft); }
+.mic-level { overflow: hidden; height: 14px; border-radius: 7px; background: var(--line); }
+.mic-level div { height: 100%; background: var(--success); }
+.upi-panel { justify-items: center; text-align: center; }
+.upi-panel strong { font-size: 20px; overflow-wrap: anywhere; }
 
 .session-wait { display: grid; place-content: center; justify-items: center; gap: 14px; min-height: 100dvh; padding: 20px; text-align: center; }
 

@@ -6,7 +6,7 @@ import { api, type LiveEnvelope, type VoiceConfirmation as Confirmation, type Vo
 import { formatAmount } from "@/lib/utils";
 import { captureVoiceResponse } from "./captureVoiceResponse";
 import { VoiceMatchPanel, type VoiceMatchState } from "./VoiceMatchPanel";
-import { toWav } from "./wavRecording";
+import { microphoneError, toWav } from "./wavRecording";
 
 type CallStage = "loading" | "speaking" | "opening_mic" | "listening" | "checking"
   | "matched" | "mismatch" | "submitting" | "retry" | "finished";
@@ -35,15 +35,6 @@ const callStatus = {
 } satisfies Record<CallStage, string>;
 
 const RESULT_DISPLAY_MS = 1_800;
-
-function microphoneError(error: unknown): string {
-  if (error instanceof DOMException) {
-    if (error.name === "NotAllowedError") return "Microphone access was blocked. Allow it for this site, then retry.";
-    if (error.name === "NotFoundError") return "No microphone was found. Connect one, then retry.";
-    if (error.name === "NotReadableError") return "Couldn't open the microphone. Check the input device and retry.";
-  }
-  return error instanceof Error ? error.message : "Couldn't record your response. Retry the microphone.";
-}
 
 export function VoiceConfirmation({ confirmation, pendingCount, onDecided, onCancel, onChecking, renderPhone }: Props) {
   const [stage, setStage] = useState<CallStage>("loading");

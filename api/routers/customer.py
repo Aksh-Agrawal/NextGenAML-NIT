@@ -2,12 +2,16 @@
 
 import asyncio
 import json
+import re
+import secrets
+import threading
 
 import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 
 from api import db, security
 from api.models import Account, User
@@ -20,6 +24,7 @@ router = APIRouter(prefix="/api/customer", tags=["Customer"])
 MAX_RESPONSE_AUDIO_BYTES = 1024 * 1024        # about 30 seconds
 MAX_ENROLL_AUDIO_BYTES = 6 * 1024 * 1024      # about 3 minutes
 MAX_PAYMENT_PAISE = 1_00_00_000_00            # one crore rupees
+OPENING_BALANCE_PAISE = 10_000_00
 
 
 class PaymentRequest(BaseModel):
@@ -54,25 +59,52 @@ async def _read_recording(audio: UploadFile, limit: int) -> bytes:
 
 
 # ── Voice KYC ─────────────────────────────────────────
+_kyc_lock = threading.Lock()
+
+
+def _new_upi_id(session, name: str) -> str:
+    """Built from the first name, never from the customer ID, because payers see it."""
+    first_name = re.sub(r"[^a-z]", "", name.split()[0].lower())[:20] or "user"
+    while True:
+        upi_id = f"{first_name}{secrets.randbelow(10_000):04d}@demo"
+        if session.scalar(select(Account.account_id).where(Account.upi_id == upi_id)) is None:
+            return upi_id
+
+
+def _complete_kyc(user: User, recording: bytes) -> dict:
+    """Save the voice, then open the wallet. One at a time, so a second recording cannot replace the first."""
+    with _kyc_lock:
+        with db.read() as session:
+            if session.get(Account, user.account_id).kyc_status == "active":
+                raise HTTPException(status_code=409, detail="Your voice is already enrolled.")
+        saved = _voice().matcher.enroll(user.account_id, recording)
+        with db.write() as session:
+            account = session.get(Account, user.account_id)
+            account.kyc_status = "active"
+            if account.upi_id is None:  # Aksh already has a UPI ID and a balance
+                account.upi_id = _new_upi_id(session, account.name)
+                account.balance_paise = OPENING_BALANCE_PAISE
+            security.audit(session, user.login_id, "kyc_completed", user.account_id)
+    return saved
+
+
 @router.post("/kyc/voice")
 async def enroll_voice(audio: UploadFile = File(...), consent: bool = Form(False),
                        user: User = Depends(security.current_user)):
     """First enrolment only, and only for the session's own account."""
-    matcher = _voice().matcher
     if user.account.kyc_status == "active":
         raise HTTPException(status_code=409, detail="Your voice is already enrolled.")
     if not consent:
         raise HTTPException(status_code=422, detail="Agree to voice enrolment to continue.")
+    # Each try is heavy work and others wait for it.
+    security.take_attempt({f"kyc:{user.id}": 10})
     recording = await _read_recording(audio, MAX_ENROLL_AUDIO_BYTES)
     try:
-        saved = await asyncio.to_thread(matcher.enroll, user.account_id, recording)
+        saved = await asyncio.to_thread(_complete_kyc, user, recording)
     except RecordingRejected as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     except VoiceMatchUnavailable as exc:
         raise _unavailable(exc) from None
-    with db.write() as session:
-        session.get(Account, user.account_id).kyc_status = "active"
-        security.audit(session, user.login_id, "kyc_completed", user.account_id)
     return {"kyc_status": "active", "speech_seconds": saved["speech_seconds"]}
 
 

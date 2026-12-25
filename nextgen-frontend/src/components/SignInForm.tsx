@@ -15,7 +15,7 @@ export function SignInForm({ idLabel, idHint }: { idLabel: string; idHint?: stri
     setError("");
     try {
       const profile = await api.signIn(String(form.get("login_id")), String(form.get("password")));
-      window.location.assign(homeFor(profile.role));
+      window.location.assign(homeFor(profile));
     } catch (failure) {
       setError((failure as Error).message);
       setBusy(false);

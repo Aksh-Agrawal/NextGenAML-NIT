@@ -22,7 +22,8 @@ def test_sign_in_sets_a_safe_cookie_and_stores_only_a_hash(rahul, browser):
     client = browser()
     reply = sign_in(client, " ng-rahul ")
     assert reply.status_code == 200
-    assert reply.json() == {"role": "customer", "login_id": "NG-RAHUL", "name": "Rahul", "kyc_status": "active"}
+    assert reply.json() == {"role": "customer", "login_id": "NG-RAHUL", "name": "Rahul", "kyc_status": "active",
+                            "upi_id": "rahul@demo", "balance_paise": 75_000_00}
     cookie = reply.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=lax" in cookie and "secure" not in cookie
     token = client.cookies[security.COOKIE]
@@ -133,7 +134,8 @@ def test_signup_creates_a_customer_who_still_needs_kyc(browser):
     login_id = reply.json()["login_id"]
     assert security.COOKIE not in client.cookies
     profile = sign_in(client, login_id, "a long password").json()
-    assert profile == {"role": "customer", "login_id": login_id, "name": "Meera Shah", "kyc_status": "pending"}
+    assert profile == {"role": "customer", "login_id": login_id, "name": "Meera Shah", "kyc_status": "pending",
+                       "upi_id": None, "balance_paise": 0}
     with db.read() as session:
         account = session.scalar(select(User).where(User.login_id == login_id)).account
         assert (account.mobile, account.balance_paise, account.upi_id) == ("9820011223", 0, None)
