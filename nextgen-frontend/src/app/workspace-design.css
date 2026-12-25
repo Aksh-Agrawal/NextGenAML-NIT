@@ -418,7 +418,6 @@ html[data-theme="dark"] .workspace-shell .graph-grid-bg {
 }
 
 .workspace-shell .network-vignette { background: none; }
-.workspace-shell .mini-map { background: var(--bg-glass); }
 
 .financial-dashboard button:disabled {
   cursor: not-allowed;
@@ -611,23 +610,6 @@ html[data-theme="dark"] .ambient-backdrop--dashboard {
   color: var(--text-muted);
   font-size: 11px;
   line-height: 1.35;
-}
-
-.dashboard-metric-gauge {
-  width: min(46%, 88px);
-  height: 43px;
-  overflow: hidden;
-}
-
-.dashboard-metric-gauge .recharts-wrapper {
-  width: 100% !important;
-  height: auto !important;
-}
-
-.dashboard-metric-gauge svg {
-  display: block;
-  width: 100%;
-  height: auto;
 }
 
 .dashboard-metric-rate {

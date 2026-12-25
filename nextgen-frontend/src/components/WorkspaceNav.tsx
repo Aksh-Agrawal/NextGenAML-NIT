@@ -35,12 +35,11 @@ export function WorkspaceNav() {
   const pathname = usePathname();
   const routeList = useRef<HTMLElement>(null);
   const activeRoute = useRef<HTMLAnchorElement>(null);
-  const { data: health } = useQuery({
+  const { data: status } = useQuery({
     queryKey: ["bankStatus"],
     queryFn: api.bankStatus,
     refetchInterval: 30_000,
   });
-  const modelLoaded = health?.model_loaded ?? false;
 
   useEffect(() => {
     const list = routeList.current;
@@ -82,15 +81,9 @@ export function WorkspaceNav() {
         })}
       </nav>
 
-      <div
-        className="workspace-model"
-        data-ready={modelLoaded}
-        title="v1.0 · GraphSAGE"
-      >
+      <div className="workspace-model" data-ready={Boolean(status)} title="What calculates the account risk scores now">
         <span className="status-dot" aria-hidden="true" />
-        <span className="workspace-model-label">
-          {modelLoaded ? "GNN Model Ready" : "Loading Model…"}
-        </span>
+        <span className="workspace-model-label">{status ? `Scoring: ${status.model}` : "Connecting…"}</span>
       </div>
     </div>
   );

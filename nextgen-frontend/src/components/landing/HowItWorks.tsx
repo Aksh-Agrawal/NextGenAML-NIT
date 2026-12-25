@@ -36,7 +36,7 @@ export function HowItWorks() {
             letterSpacing: "-0.5px",
           }}
         >
-          The intelligence pipeline
+          From payment to decision
         </h2>
       </motion.div>
 
@@ -145,7 +145,6 @@ export function HowItWorks() {
                       borderLeft: `3px solid ${step.accent}50`,
                     }}
                   >
-                    <span style={{ color: step.accent, opacity: 0.7 }}>$ </span>
                     {step.code}
                   </div>
                 </div>

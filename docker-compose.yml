@@ -42,7 +42,10 @@ services:
     volumes:
       - ./saved_models:/app/saved_models
       - ./logs:/app/logs
+      - ./models:/app/models # voice model from scripts/setup_voice_match.py
+      - app_data:/app/data # accounts, payments and voiceprints
 
 volumes:
   memgraph_lib:
   memgraph_log:
+  app_data:

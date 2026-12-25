@@ -137,7 +137,7 @@ export default function AlertsPage() {
         />
         <StatPill label="HIGH" value={highCount} color="var(--accent-amber)" />
         <StatPill
-          label="Cleared"
+          label="Hidden"
           value={clearedCount}
           color="var(--accent-green)"
         />
@@ -209,7 +209,7 @@ export default function AlertsPage() {
               onClick={clearSelected}
             >
               <CheckSquare size={13} />
-              Clear {selectedIds.size} selected
+              Hide {selectedIds.size} selected
             </button>
           )}
           <div className="flex items-center gap-2">
@@ -316,7 +316,7 @@ export default function AlertsPage() {
                     style={{ cursor: "pointer" }}
                   >
                     <div className="flex items-center gap-1">
-                      Volume 30d <SortIcon k="volume_30d" />
+                      Total volume <SortIcon k="volume_30d" />
                     </div>
                   </th>
                   <th
@@ -493,7 +493,7 @@ export default function AlertsPage() {
                                 (prev) => new Set([...prev, alert.account_id]),
                               )
                             }
-                            title="Clear alert"
+                            title="Hide until this page is reloaded"
                           >
                             <Trash2 size={12} />
                           </button>

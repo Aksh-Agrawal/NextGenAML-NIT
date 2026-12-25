@@ -44,7 +44,6 @@ class AlertRequest(BaseModel):
 
 class ReportGenerateRequest(BaseModel):
     account_id: str
-    include_graph: bool = True
 
 
 # ── Response Models ────────────────────────────────────
@@ -52,8 +51,6 @@ class PredictionResponse(BaseModel):
     account_id: str
     fraud_probability: float
     risk_level: RiskLevel
-    confidence: float
-    attention_weights: list[float] = []
 
 
 class PatternCycle(BaseModel):
@@ -122,20 +119,6 @@ class GraphStats(BaseModel):
     risk_distribution: dict
 
 
-class ModelInfo(BaseModel):
-    model_type: str
-    version: str
-    num_layers: int
-    input_features: int
-    fraud_threshold: float
-    training_epochs: int
-    last_trained: str
-    accuracy: float
-    precision: float
-    recall: float
-    f1_score: float
-
-
 class ExplainResponse(BaseModel):
     account_id: str
     risk_score: float
@@ -149,14 +132,6 @@ class MonitorResponse(BaseModel):
     status: str
     risk_score: float
     flags: list[str]
-
-
-class MetricsSummary(BaseModel):
-    total_transactions_processed: int
-    total_alerts_generated: int
-    average_risk_score: float
-    model_inference_latency_ms: float
-    uptime_seconds: float
 
 
 class AnalyticsOverview(BaseModel):
@@ -177,15 +152,6 @@ class TimelineEvent(BaseModel):
     location: str
     status: str
     amount: float = 0.0
-
-
-class ReportItem(BaseModel):
-    id: str
-    title: str
-    type: str
-    date: str
-    size: str
-    status: str
 
 
 class DashboardMetrics(BaseModel):

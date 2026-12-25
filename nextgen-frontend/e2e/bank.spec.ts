@@ -39,6 +39,37 @@ test("bank staff approve and reject held payments, and the log shows both", asyn
   await page.screenshot({ path: info.outputPath("audit.png") });
 });
 
+test("the console shows drafts and unmeasured numbers honestly", async ({ page }, info) => {
+  await signInBank(page);
+  await expect(page.getByText("Not measured")).toBeVisible();
+  await expect(page.locator(".workspace-model-label")).toHaveText(/^Scoring: /);
+  const account = (await page.locator(".dashboard-account").first().textContent())!;
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: info.outputPath("dashboard.png") });
+  await page.setViewportSize({ width: 1740, height: 900 });
+  const network = page.getByRole("region", { name: "Network Risk Topology" });
+  await expect(network.locator("line").first()).toBeAttached();
+  await page.waitForTimeout(3000);
+  expect(await network.locator("svg.graph-canvas").evaluate((svg) => {
+    const box = svg.getBoundingClientRect();
+    return Array.from(svg.querySelectorAll("circle")).filter((dot) => {
+      const { left, right, top, bottom } = dot.getBoundingClientRect();
+      return left < box.left - 2 || right > box.right + 2 || top < box.top - 2 || bottom > box.bottom + 2;
+    }).length;
+  })).toBe(0);
+  await network.screenshot({ path: info.outputPath("network.png") });
+
+  await page.goto(`/bank/reports?accountId=${encodeURIComponent(account)}`);
+  await page.getByRole("button", { name: "Generate draft" }).click();
+  await expect(page.getByText("Draft saved. Not filed.")).toBeVisible();
+  await page.getByRole("button", { name: "Preview" }).click();
+  await expect(page.getByText("Not filed, and not checked against").first()).toBeVisible();
+  await page.screenshot({ path: info.outputPath("draft.png"), fullPage: true });
+  await page.reload();
+  await page.getByRole("region", { name: "Saved drafts" }).getByRole("button", { name: /^Open SAR-DRAFT-/ }).first().click();
+  await expect(page.locator(".sar-prose")).toContainText("A person must check it first");
+});
+
 test("the monitor shows real payments only", async ({ page, baseURL }, info) => {
   await signInBank(page);
   await page.goto("/bank/monitor");

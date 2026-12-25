@@ -20,7 +20,7 @@ def explain_account(account_id: str):
         risk_factors.append({
             "factor": "ML Model Prediction",
             "score": score_data["ml_score"],
-            "description": f"GNN model predicts {score_data['ml_score']:.1%} fraud probability",
+            "description": f"The model gives {score_data['ml_score']:.1%} fraud probability",
         })
 
     if score_data["pattern_score"] > 0:
@@ -70,7 +70,7 @@ def explain_account(account_id: str):
     # Recommendation
     risk = score_data["risk_score"]
     if risk > 75:
-        rec = "Immediate investigation required. File SAR with FIU."
+        rec = "Investigate this account now, and consider drafting a SAR."
     elif risk > 50:
         rec = "Enhanced due diligence recommended. Monitor closely."
     elif risk > 30:

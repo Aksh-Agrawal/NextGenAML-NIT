@@ -10,13 +10,13 @@ from sqlalchemy import or_, select
 from api import db, security, voice_changes
 from api.models import Account, AuditLog, User
 from api.routers import (
-    accounts, alerts, analytics, behavioral, explain, graph, model_info, patterns,
+    accounts, alerts, analytics, behavioral, explain, graph, patterns,
     predictions, reports, simulator, timeline, upload,
 )
 from simulator import payment_queries, payments
 
 router = APIRouter(prefix="/api/bank")
-for module in (accounts, alerts, analytics, behavioral, explain, graph, model_info, patterns,
+for module in (accounts, alerts, analytics, behavioral, explain, graph, patterns,
                predictions, reports, simulator, timeline, upload):
     router.include_router(module.router)
 
@@ -28,7 +28,7 @@ def status():
     stats = graph_manager.get_stats()
     return {
         "graph_loaded": graph_manager.G.number_of_nodes() > 0,
-        "model_loaded": inference_engine.is_loaded,
+        "model": inference_engine.description,
         "total_accounts": stats["total_accounts"],
         "total_transactions": stats["total_transactions"],
     }

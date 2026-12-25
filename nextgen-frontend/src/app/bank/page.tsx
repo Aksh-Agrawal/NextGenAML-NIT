@@ -16,7 +16,6 @@ import {
   CheckCircle2,
   AlertCircle,
 } from "lucide-react";
-import { PolarAngleAxis, RadialBarChart, RadialBar } from "recharts";
 import { api } from "@/lib/api";
 import { formatAmount, getRiskFromScore } from "@/lib/utils";
 import {
@@ -162,13 +161,6 @@ export default function DashboardPage() {
     return () => window.clearInterval(timer);
   }, [uploadMutation.isPending, uploadProgress]);
 
-  const auc = dashboard?.system_risk_score
-    ? Number(dashboard.system_risk_score.toFixed(1))
-    : 82.4;
-  const aucGaugeData = [
-    { name: "AUC", value: auc, fill: "var(--accent-blue)" },
-  ];
-
   const alertRate = stats
     ? (stats.flagged_accounts / Math.max(stats.total_accounts, 1)) * 100
     : 0;
@@ -236,32 +228,11 @@ export default function DashboardPage() {
           detail={`${formatAmount(stats?.suspicious_volume ?? 0)} suspicious volume`}
         />
         <DashboardMetric
-          title="Model AUC score"
+          title="Model AUC"
           icon={Cpu}
-          value={`${auc.toFixed(1)}%`}
-        >
-          <div className="dashboard-metric-gauge" aria-hidden="true">
-            <RadialBarChart
-              width={88}
-              height={56}
-              cx="50%"
-              cy="75%"
-              innerRadius={32}
-              outerRadius={40}
-              startAngle={180}
-              endAngle={0}
-              data={aucGaugeData}
-            >
-              <PolarAngleAxis type="number" domain={[0, 100]} tick={false} />
-              <RadialBar
-                background={{ fill: "var(--bg-surface)" }}
-                dataKey="value"
-                cornerRadius={4}
-                isAnimationActive={false}
-              />
-            </RadialBarChart>
-          </div>
-        </DashboardMetric>
+          value="Not measured"
+          detail="Needs a labelled test set"
+        />
         <DashboardMetric
           title="Alert rate"
           icon={TrendingUp}

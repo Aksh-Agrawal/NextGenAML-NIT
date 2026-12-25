@@ -87,7 +87,7 @@ async def lifespan(app: FastAPI):
 # ── App ───────────────────────────────────────────────
 app = FastAPI(
     title="NextGenAML API",
-    description="Anti-Money Laundering Detection System – Graph Neural Network powered API",
+    description="Demo customer payments and an anti-money-laundering bank console",
     version="1.0.0",
     lifespan=lifespan,
     dependencies=[Depends(authorize)],

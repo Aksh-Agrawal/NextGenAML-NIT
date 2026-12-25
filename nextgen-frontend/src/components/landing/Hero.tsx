@@ -342,7 +342,7 @@ export function Hero() {
                   flexShrink: 0,
                 }}
               />
-              LIVE &nbsp;·&nbsp; Problem Statement 3 · X-Bank of India
+              Demo &nbsp;·&nbsp; Problem Statement 3 · X-Bank of India
             </div>
           </motion.div>
 
@@ -386,58 +386,9 @@ export function Hero() {
               margin: 0,
             }}
           >
-            Graph Neural Networks that trace every rupee through the financial
-            system — detecting laundering before it lands.
+            Customers pay with their own voice. Bank staff see how money moves
+            between accounts and review the risky payments.
           </motion.p>
-
-          {/* Stat pills */}
-          <motion.div
-            initial="hidden"
-            animate="visible"
-            custom={0.8}
-            variants={fadeUp}
-            style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}
-          >
-            {[
-              { value: "93%", label: "Precision", color: "#FF3D71" },
-              { value: "12ms", label: "Inference", color: "#00E5FF" },
-              { value: "5", label: "AML Typologies", color: "#8B5CF6" },
-            ].map((s) => (
-              <div
-                key={s.label}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "7px",
-                  background: "rgba(255,255,255,0.03)",
-                  border: "1px solid var(--border)",
-                  borderRadius: "999px",
-                  padding: "5px 14px",
-                  fontSize: "12px",
-                  fontFamily: "var(--font-mono), 'JetBrains Mono', monospace",
-                  color: "var(--text-primary)",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                <span
-                  style={{
-                    width: "6px",
-                    height: "6px",
-                    borderRadius: "50%",
-                    background: s.color,
-                    flexShrink: 0,
-                    boxShadow: `0 0 8px ${s.color}`,
-                  }}
-                />
-                <span style={{ color: s.color, fontWeight: 600 }}>
-                  {s.value}
-                </span>
-                <span style={{ color: "var(--text-secondary)" }}>
-                  {s.label}
-                </span>
-              </div>
-            ))}
-          </motion.div>
 
           {/* CTA Buttons */}
           <motion.div
@@ -565,35 +516,7 @@ export function Hero() {
                 fontFamily: "var(--font-mono), 'JetBrains Mono', monospace",
               }}
             >
-              LineMVGNN v2.0
-            </div>
-            <div
-              style={{
-                position: "absolute",
-                top: "12px",
-                right: "12px",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "6px",
-                background: "rgba(255,61,113,0.1)",
-                border: "1px solid rgba(255,61,113,0.24)",
-                borderRadius: "6px",
-                padding: "4px 10px",
-                fontSize: "10px",
-                color: "var(--accent-red)",
-                fontFamily: "var(--font-mono), 'JetBrains Mono', monospace",
-              }}
-            >
-              <span
-                style={{
-                  width: "6px",
-                  height: "6px",
-                  borderRadius: "50%",
-                  background: "#FF3D71",
-                  animation: "dotBlink 1.5s ease-in-out infinite",
-                }}
-              />
-              Processing
+              Example
             </div>
             <div
               style={{
@@ -607,7 +530,7 @@ export function Hero() {
                 whiteSpace: "nowrap",
               }}
             >
-              Memgraph · 5,000 accounts · 500K transactions
+              An illustration, not live data
             </div>
           </div>
         </motion.div>
@@ -623,15 +546,6 @@ export function Hero() {
           }
           100% {
             box-shadow: 0 0 0 0 rgba(255, 61, 87, 0);
-          }
-        }
-        @keyframes dotBlink {
-          0%,
-          100% {
-            opacity: 1;
-          }
-          50% {
-            opacity: 0.3;
           }
         }
         @media (max-width: 900px) {

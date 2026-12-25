@@ -1,114 +1,65 @@
-"""Report generation endpoints."""
+"""SAR drafts. A person must check and file them; nothing here is sent to anyone."""
 
-from fastapi import APIRouter
-from api.schemas import ReportItem, ReportGenerateRequest
-from datetime import datetime
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
+
+from api import db, security
+from api.models import Report, User
+from api.schemas import ReportGenerateRequest
 
 router = APIRouter(prefix="/reports", tags=["Reports"])
 
 
-@router.get("/", response_model=list[ReportItem])
-def list_reports():
-    """Return available generated reports."""
-    from api.main import risk_engine
-
-    all_scores = risk_engine.score_all()
-    critical = sum(1 for s in all_scores if s["status"] == "Critical")
-
-    reports = [
-        ReportItem(
-            id="RPT-2026-001",
-            title="Monthly AML Compliance Audit",
-            type="System Audit",
-            date=datetime.now().strftime("%B %d, %Y"),
-            size="2.4 MB",
-            status="Ready",
-        ),
-        ReportItem(
-            id="RPT-2026-002",
-            title=f"Suspicious Activity Summary – {critical} Critical Accounts",
-            type="Intelligence",
-            date=datetime.now().strftime("%B %d, %Y"),
-            size="1.1 MB",
-            status="Ready",
-        ),
-        ReportItem(
-            id="RPT-2026-003",
-            title="Cross-Border Fund Flow Analysis",
-            type="Analytical",
-            date=datetime.now().strftime("%B %d, %Y"),
-            size="4.8 MB",
-            status="Ready",
-        ),
-        ReportItem(
-            id="RPT-2026-004",
-            title="High-Value Entity Risk Report",
-            type="Risk Assessment",
-            date=datetime.now().strftime("%B %d, %Y"),
-            size="920 KB",
-            status="Ready",
-        ),
-        ReportItem(
-            id="RPT-2026-005",
-            title="Shell Network Topology Mapping",
-            type="Investigation",
-            date=datetime.now().strftime("%B %d, %Y"),
-            size="12.5 MB",
-            status="Archived",
-        ),
-    ]
-    return reports
-
-
-@router.get("/stats")
-def report_stats():
-    from api.main import risk_engine
-
-    all_scores = risk_engine.score_all()
+def _view(row: Report) -> dict:
     return {
-        "verified_reports": 1248,
-        "generated_30d": len(all_scores),
-        "awaiting_review": sum(1 for s in all_scores if s["status"] == "Under Review"),
+        "report_id": f"SAR-DRAFT-{row.id:05}", "account_id": row.account_id, "risk_score": row.risk_score,
+        "report_text": row.report_text, "created_by": row.created_by, "created_at": row.created_at,
     }
+
+
+@router.get("/")
+def list_reports(page: int = Query(1, ge=1, le=100_000), limit: int = Query(10, ge=1, le=100)):
+    """Only drafts that were really generated, newest first."""
+    with db.read() as session:
+        found = db.page(session, select(Report).order_by(Report.id.desc()), page, limit)
+        return {**found, "items": [_view(row) for row, in found["items"]]}
 
 
 @router.post("/generate")
-def generate_report(req: ReportGenerateRequest):
-    """Generate a SAR-style report for an account."""
-    from api.main import risk_engine, graph_manager
+def generate_report(req: ReportGenerateRequest, user: User = Depends(security.current_user)):
+    """Draft a SAR for an account from its real scores and transactions."""
+    from api.main import graph_manager, inference_engine, risk_engine
 
+    feat = graph_manager.get_account_features(req.account_id)
+    if not feat:
+        raise HTTPException(status_code=404, detail="No transactions found for this account.")
     score = risk_engine.score_account(req.account_id)
-    feat = graph_manager.get_account_features(req.account_id) or {}
-
+    # A model that is not scoring gives 0, which would read as "no risk".
+    model = "not in use" if inference_engine.description == "Rules only" else f"{score['ml_score']:.2%}"
     report_text = f"""
-SUSPICIOUS ACTIVITY REPORT (SAR)
-=================================
-Date: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+DRAFT - SUSPICIOUS ACTIVITY REPORT (SAR)
+Not filed. A person must check it first.
+========================================
 Account: {req.account_id}
 
 RISK ASSESSMENT
-  Overall Risk Score: {score['risk_score']}/100
-  ML Score: {score['ml_score']:.2%}
-  Pattern Score: {score['pattern_score']:.2%}
-  Anomaly Score: {score['anomaly_score']:.2%}
+  Overall risk score: {score['risk_score']}/100
+  Model score: {model}
+  Pattern score: {score['pattern_score']:.2%}
+  Unusual activity score: {score['anomaly_score']:.2%}
 
 ACCOUNT PROFILE
-  Total Sent: ₹{feat.get('total_sent', 0):,.2f}
-  Total Received: ₹{feat.get('total_received', 0):,.2f}
-  Transaction Count: {feat.get('tx_count', 0)}
-  Average Velocity: {feat.get('avg_velocity_sec', 0):.0f} seconds
+  Total sent: ₹{feat['total_sent']:,.2f}
+  Total received: ₹{feat['total_received']:,.2f}
+  Transactions: {feat['tx_count']}
+  Average time between transactions: {feat['avg_velocity_sec']:.0f} seconds
 
 PATTERN DETECTED: {score['pattern_detected']}
 STATUS: {score['status']}
-
-RECOMMENDATION
-  {'Immediate investigation recommended. File with FIU.' if score['risk_score'] > 75 else 'Monitor account activity.'}
 """.strip()
-
-    return {
-        "report_id": f"SAR-{datetime.now().strftime('%Y%m%d')}-{req.account_id}",
-        "account_id": req.account_id,
-        "risk_score": score["risk_score"],
-        "report_text": report_text,
-        "status": "generated",
-    }
+    with db.write() as session:
+        row = Report(account_id=req.account_id, risk_score=score["risk_score"], report_text=report_text,
+                     created_by=user.login_id)
+        session.add(row)
+        session.flush()
+        return _view(row)

@@ -1,27 +1,25 @@
-FROM python:3.11-slim
+FROM node:22-slim AS pages
+WORKDIR /pages
+COPY nextgen-frontend/package*.json ./
+RUN npm ci
+COPY nextgen-frontend/ ./
+RUN npm run build
 
+FROM python:3.13-slim
 WORKDIR /app
-
-# System dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    gcc g++ curl && rm -rf /var/lib/apt/lists/*
-
-# Copy requirements first (layer caching)
 COPY requirements.txt .
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir fastapi uvicorn pydantic loguru \
-    requests python-dotenv prometheus-client \
-    numpy pandas scikit-learn networkx neo4j httpx python-multipart
+RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy source code
 COPY api/ ./api/
 COPY graph_db/ ./graph_db/
 COPY ml/ ./ml/
-COPY ingestion/ ./ingestion/
-COPY training/ ./training/
-COPY transaction.csv .
-COPY .env* ./
+COPY simulator/ ./simulator/
+COPY scripts/ ./scripts/
+COPY migrations/ ./migrations/
+COPY alembic.ini ./
+COPY data/uploaded_transactions.csv ./data/
+COPY --from=pages /pages/out ./nextgen-frontend/out
 
 EXPOSE 8089
-
-CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8089", "--log-level", "info"]
+# Settings and secrets come from the environment, never from the image.
+CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8089"]

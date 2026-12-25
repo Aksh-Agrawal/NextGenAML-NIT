@@ -154,8 +154,6 @@ class InferenceEngine:
                 "account_id": account_id,
                 "fraud_probability": 0.0,
                 "risk_level": "low",
-                "confidence": 0.0,
-                "attention_weights": [],
             }
 
         idx = self._account_index[account_id]
@@ -178,8 +176,6 @@ class InferenceEngine:
             "account_id": account_id,
             "fraud_probability": round(float(combined), 4),
             "risk_level": risk_level,
-            "confidence": round(min(0.95, 0.5 + abs(combined - 0.5)), 4),
-            "attention_weights": [round(float(combined), 2)] * 3,
         }
 
     def predict_batch(self, account_ids: list[str]) -> list[dict]:
@@ -241,3 +237,11 @@ class InferenceEngine:
     @property
     def is_loaded(self) -> bool:
         return self._model_loaded
+
+    @property
+    def description(self) -> str:
+        """What really scores accounts right now, for the bank console."""
+        fallback = isinstance(self._model, FallbackClassifier)
+        if not self._account_index or (fallback and not self._model.is_fitted):
+            return "Rules only"
+        return "Boosted trees" if fallback else type(self._model).__name__

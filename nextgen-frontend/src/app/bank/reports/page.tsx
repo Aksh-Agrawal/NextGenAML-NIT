@@ -16,8 +16,11 @@ import { Light as SyntaxHighlighter } from "react-syntax-highlighter";
 import xml from "react-syntax-highlighter/dist/esm/languages/hljs/xml";
 import { atomOneDark } from "react-syntax-highlighter/dist/esm/styles/hljs";
 import { api } from "@/lib/api";
-import { RiskBadge } from "@/components/ui";
-import { getRiskFromScore } from "@/lib/utils";
+import { ErrorCard, LoadingState, RiskBadge } from "@/components/ui";
+import type { ReportDraft } from "@/lib/api";
+import { Pager } from "@/components/bank/shared";
+import { formatDateTime, getRiskFromScore } from "@/lib/utils";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 SyntaxHighlighter.registerLanguage("xml", xml);
 
@@ -31,58 +34,25 @@ const TYPOLOGIES = [
   "Shell Account Network",
 ];
 
-function generateXML(
-  report: {
-    report_id: string;
-    account_id: string;
-    risk_score: number;
-    report_text: string;
-  },
-  typologies: string[],
-): string {
-  const now = new Date();
+const escapeXml = (text: string) =>
+  text.replace(/[<>&"']/g, (character) => `&#${character.charCodeAt(0)};`);
+
+function generateXML(report: ReportDraft, bank: string, registration: string, typologies: string[]): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
-<FIUINDReport xmlns="http://www.fiuindia.gov.in/ARF/1.0"
-              version="1.0"
-              reportingDate="${now.toISOString().split("T")[0]}">
-  
-  <ReportHeader>
-    <ReportId>${report.report_id}</ReportId>
-    <ReportType>STR</ReportType>
-    <ReportingDate>${now.toISOString()}</ReportingDate>
-    <ReportingEntity>X-Bank of India</ReportingEntity>
-    <FIURegNo>FIU-IND-UBOI-2024</FIURegNo>
-    <SystemVersion>NextGenAML v1.0</SystemVersion>
-  </ReportHeader>
-
-  <SubjectInformation>
-    <AccountId>${report.account_id}</AccountId>
-    <RiskScore>${report.risk_score.toFixed(2)}</RiskScore>
-    <RiskLevel>${getRiskFromScore(report.risk_score).toUpperCase()}</RiskLevel>
-  </SubjectInformation>
-
-  <SuspiciousActivity>
-    <DetectedTypologies>
-${typologies.map((t) => `      <Typology>${t}</Typology>`).join("\n")}
-    </DetectedTypologies>
-    <DetectionMethod>Graph Neural Network + Rule-Based Engine</DetectionMethod>
-    <ModelVersion>GraphSAGE v2.0</ModelVersion>
-    <Confidence>${(100 - report.risk_score).toFixed(1)}%</Confidence>
-  </SuspiciousActivity>
-
-  <Narrative>
-    <![CDATA[
-${report.report_text}
-    ]]>
-  </Narrative>
-
-  <ReportFooter>
-    <GeneratedBy>NextGenAML Automated System</GeneratedBy>
-    <GeneratedAt>${now.toISOString()}</GeneratedAt>
-    <Signature>AUTO-GENERATED</Signature>
-  </ReportFooter>
-
-</FIUINDReport>`;
+<!-- DRAFT. Not filed, and not checked against the official FIU-IND format. -->
+<SuspiciousActivityReportDraft>
+  <ReportId>${report.report_id}</ReportId>
+  <CreatedAt>${report.created_at}</CreatedAt>
+  <CreatedBy>${escapeXml(report.created_by)}</CreatedBy>
+  <ReportingEntity>${escapeXml(bank)}</ReportingEntity>
+  <RegistrationNumber>${escapeXml(registration)}</RegistrationNumber>
+  <AccountId>${escapeXml(report.account_id)}</AccountId>
+  <RiskScore>${report.risk_score.toFixed(1)}</RiskScore>
+  <SuspectedPatterns>
+${typologies.map((t) => `    <Pattern>${escapeXml(t)}</Pattern>`).join("\n")}
+  </SuspectedPatterns>
+  <Narrative>${escapeXml(report.report_text)}</Narrative>
+</SuspiciousActivityReportDraft>`;
 }
 
 function SARReportForm() {
@@ -91,17 +61,12 @@ function SARReportForm() {
 
   const [accountId, setAccountId] = useState(prefilledId);
   const [bankName, setBankName] = useState("X-Bank of India");
-  const [fiuReg, setFiuReg] = useState("FIU-IND-UBOI-2024");
-  const [selectedTypologies, setSelectedTypologies] = useState<Set<string>>(
-    new Set(["Rapid Layering", "Structuring / Smurfing"]),
-  );
+  const [fiuReg, setFiuReg] = useState("");
+  const [selectedTypologies, setSelectedTypologies] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
-  const [report, setReport] = useState<{
-    report_id: string;
-    account_id: string;
-    risk_score: number;
-    report_text: string;
-  } | null>(null);
+  const [report, setReport] = useState<ReportDraft | null>(null);
+  const [page, setPage] = useState(1);
+  const drafts = useQuery({ queryKey: ["reports", page], queryFn: () => api.reports(page), placeholderData: keepPreviousData });
   const [error, setError] = useState<string | null>(null);
   const [showXML, setShowXML] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -119,6 +84,8 @@ function SARReportForm() {
     try {
       const result = await api.generateReport(accountId.trim());
       setReport(result);
+      setPage(1);
+      void drafts.refetch();
     } catch (err: any) {
       setError(err.message ?? "Failed to generate report");
     } finally {
@@ -133,7 +100,7 @@ function SARReportForm() {
   };
 
   const xmlContent = report
-    ? generateXML(report, Array.from(selectedTypologies))
+    ? generateXML(report, bankName, fiuReg, Array.from(selectedTypologies))
     : "";
 
   const handleCopyNarrative = () => {
@@ -155,7 +122,7 @@ function SARReportForm() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `SAR-${report?.report_id ?? "report"}.xml`;
+    a.download = `${report?.report_id ?? "SAR-DRAFT"}.xml`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -163,9 +130,9 @@ function SARReportForm() {
   return (
     <div className="p-6">
       <div className="mb-5">
-        <h1 style={{ fontSize: 22, fontWeight: 700 }}>SAR Report Generator</h1>
+        <h1 style={{ fontSize: 22, fontWeight: 700 }}>SAR drafts</h1>
         <p style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 2 }}>
-          Automated Suspicious Activity Report — FIU-IND ARF/TRF XML Format
+          Draft a suspicious activity report from an account's own data. A person must check and file it.
         </p>
       </div>
 
@@ -257,7 +224,7 @@ function SARReportForm() {
                 letterSpacing: "0.8px",
               }}
             >
-              Suspected Typologies
+              Patterns you suspect
             </label>
             <div className="space-y-2">
               {TYPOLOGIES.map((t) => (
@@ -337,12 +304,12 @@ function SARReportForm() {
                   size={15}
                   style={{ animation: "spin 0.8s linear infinite" }}
                 />
-                Generating Report...
+                Generating draft...
               </>
             ) : (
               <>
                 <FileText size={15} />
-                Generate SAR Report
+                Generate draft
               </>
             )}
           </button>
@@ -366,7 +333,7 @@ function SARReportForm() {
                     marginBottom: 8,
                   }}
                 >
-                  Generating report...
+                  Generating draft...
                 </div>
                 {[100, 80, 60, 40].map((w, i) => (
                   <div
@@ -392,7 +359,7 @@ function SARReportForm() {
                     />
                     <div>
                       <div style={{ fontSize: 13, fontWeight: 600 }}>
-                        Report Generated Successfully
+                        Draft saved. Not filed.
                       </div>
                       <div
                         style={{
@@ -452,7 +419,7 @@ function SARReportForm() {
                     style={{ borderColor: "var(--border)" }}
                   >
                     <span style={{ fontSize: 13, fontWeight: 600 }}>
-                      SAR Narrative
+                      Draft text
                     </span>
                     <button
                       className="btn-ghost"
@@ -482,7 +449,7 @@ function SARReportForm() {
                     style={{ borderColor: "var(--border)" }}
                   >
                     <span style={{ fontSize: 13, fontWeight: 600 }}>
-                      FIU-IND XML (ARF/TRF)
+                      Draft as XML
                     </span>
                     <div className="flex items-center gap-2">
                       <button
@@ -562,11 +529,10 @@ function SARReportForm() {
                         color: "var(--text-muted)",
                       }}
                     >
-                      {report.report_id} · Generated{" "}
-                      {new Date().toLocaleString("en-IN")}
+                      {report.report_id} by {report.created_by}, {formatDateTime(report.created_at)}
                     </span>
                     <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                      NextGenAML v1.0 · Auto-Generated
+                      Draft, not filed
                     </span>
                   </div>
                 </div>
@@ -604,10 +570,10 @@ function SARReportForm() {
                       marginBottom: 6,
                     }}
                   >
-                    No Report Generated Yet
+                    No draft open
                   </div>
                   <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
-                    Enter an account ID and click "Generate SAR Report"
+                    Enter an account ID, or open a draft below
                   </div>
                 </div>
               </motion.div>
@@ -615,6 +581,34 @@ function SARReportForm() {
           </AnimatePresence>
         </div>
       </div>
+
+      <section className="card console-section" aria-label="Saved drafts" style={{ marginTop: 20 }}>
+        <h2>Saved drafts</h2>
+        {drafts.error && !drafts.data ? <ErrorCard message={drafts.error.message} onRetry={() => void drafts.refetch()} />
+          : !drafts.data ? <LoadingState lines={3} />
+            : drafts.data.items.length === 0 ? <p className="console-empty">No drafts yet.</p> : (
+              <>
+                <div className="console-table">
+                  <table className="table-dark">
+                    <thead><tr><th>Draft</th><th>Account</th><th>Risk score</th><th>Made by</th><th>Date</th><th /></tr></thead>
+                    <tbody>
+                      {drafts.data.items.map((draft) => (
+                        <tr key={draft.report_id}>
+                          <td>{draft.report_id}</td><td>{draft.account_id}</td><td>{draft.risk_score.toFixed(1)}</td>
+                          <td>{draft.created_by}</td><td>{formatDateTime(draft.created_at)}</td>
+                          <td>
+                            <button type="button" className="btn-ghost" aria-label={`Open ${draft.report_id}`}
+                              onClick={() => { setReport(draft); setAccountId(draft.account_id); }}>Open</button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <Pager page={page} limit={drafts.data.limit} total={drafts.data.total} onPage={setPage} />
+              </>
+            )}
+      </section>
     </div>
   );
 }

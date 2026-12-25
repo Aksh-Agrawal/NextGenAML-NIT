@@ -26,36 +26,12 @@ def predict_single(account_id: str):
         account_id=account_id,
         fraud_probability=round(risk_val, 4),
         risk_level=risk_level,
-        confidence=round(min(0.95, 0.5 + abs(risk_val - 0.5)), 4),
-        attention_weights=[round(risk_val, 2)] * 3,
     )
 
 
 @router.post("/predict/batch", response_model=list[PredictionResponse])
 def predict_batch(req: BatchPredictionRequest):
-    from api.main import risk_engine
-
-    results = []
-    for account_id in req.account_ids:
-        score = risk_engine.score_account(account_id)
-        risk_val = score["risk_score"] / 100.0
-
-        risk_level = "low"
-        if risk_val >= 0.75:
-            risk_level = "critical"
-        elif risk_val >= 0.5:
-            risk_level = "high"
-        elif risk_val >= 0.25:
-            risk_level = "medium"
-
-        results.append(PredictionResponse(
-            account_id=account_id,
-            fraud_probability=round(risk_val, 4),
-            risk_level=risk_level,
-            confidence=round(min(0.95, 0.5 + abs(risk_val - 0.5)), 4),
-            attention_weights=[round(risk_val, 2)] * 3,
-        ))
-    return results
+    return [predict_single(account_id) for account_id in req.account_ids]
 
 
 @router.post("/monitor/transaction", response_model=MonitorResponse)

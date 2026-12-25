@@ -1,6 +1,6 @@
 """Graph query endpoints – subgraph, full graph, stats."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from api.routers.behavioral import graph_profiler
 from api.schemas import SubgraphResponse, GraphStats
 
@@ -49,6 +49,15 @@ def get_full_graph(limit: int = 500):
     data = graph_manager.get_full_graph(limit=limit)
     data["nodes"] = _enrich_nodes_with_risk_scores(data["nodes"])
     return data
+
+
+@router.get("/links")
+def get_links_between(account: list[str] = Query(max_length=50)):
+    """The real transfers between these accounts, and nothing else."""
+    from api.main import graph_manager
+
+    between = graph_manager.G.subgraph(account).edges(data=True)
+    return [{"source": u, "target": v, "is_suspicious": bool(d.get("is_suspicious"))} for u, v, d in between]
 
 
 @router.get("/stats", response_model=GraphStats)

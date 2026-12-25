@@ -47,8 +47,6 @@ export interface PredictionResponse {
   account_id: string;
   fraud_probability: number;
   risk_level: RiskLevel;
-  confidence: number;
-  attention_weights: number[];
 }
 
 export interface GraphNode {
@@ -152,20 +150,6 @@ export interface MonitorResponse {
   flags: string[];
 }
 
-export interface ModelInfo {
-  model_type: string;
-  version: string;
-  num_layers: number;
-  input_features: number;
-  fraud_threshold: number;
-  training_epochs: number;
-  last_trained: string;
-  accuracy: number;
-  precision: number;
-  recall: number;
-  f1_score: number;
-}
-
 export interface Profile {
   role: "customer" | "bank_admin";
   login_id: string;
@@ -177,7 +161,8 @@ export interface Profile {
 
 export interface BankStatus {
   graph_loaded: boolean;
-  model_loaded: boolean;
+  /** What scores accounts now, such as "Boosted trees" or "Rules only". */
+  model: string;
   total_accounts: number;
   total_transactions: number;
 }
@@ -333,6 +318,15 @@ export interface BankCustomerDetail extends BankCustomer {
   voice_change: VoiceChange["status"];
   risk_score: number;
   payments: SimulatorHistoryItem[];
+}
+
+export interface ReportDraft {
+  report_id: string;
+  account_id: string;
+  risk_score: number;
+  report_text: string;
+  created_by: string;
+  created_at: string;
 }
 
 export interface AuditEntry {
@@ -645,6 +639,11 @@ export const api = {
     });
   },
 
+  /** The real transfers between these accounts. */
+  graphLinks: (accounts: string[]) =>
+    fetchAPI<Array<{ source: string; target: string; is_suspicious: boolean }>>(
+      `/graph/links?${new URLSearchParams(accounts.map((id) => ["account", id]))}`),
+
   graphStats: () => fetchAPI<GraphStats>("/graph/stats"),
 
   dashboard: () => fetchAPI<DashboardMetrics>("/dashboard"),
@@ -705,22 +704,9 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  generateReport: (accountId: string, includeGraph = true) =>
-    fetchAPI<{
-      report_id: string;
-      account_id: string;
-      risk_score: number;
-      report_text: string;
-      status: string;
-    }>("/reports/generate", {
-      method: "POST",
-      body: JSON.stringify({
-        account_id: accountId,
-        include_graph: includeGraph,
-      }),
-    }),
+  generateReport: (accountId: string) => postJson<ReportDraft>("/api/bank/reports/generate", { account_id: accountId }),
 
-  modelInfo: () => fetchAPI<ModelInfo>("/model/info"),
+  reports: (page: number) => fetchJson<Page<ReportDraft>>(`/api/bank/reports/?page=${page}`),
 
   fullGraph: (limit = 200) =>
     fetchAPI<SubgraphResponse>(`/graph/full?limit=${limit}`),

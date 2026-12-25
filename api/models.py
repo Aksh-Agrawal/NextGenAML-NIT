@@ -149,6 +149,18 @@ class VoiceChange(Base):
     expires_at: Mapped[int | None]                           # set on approval
 
 
+class Report(Base):
+    """A SAR draft that a bank admin generated."""
+    __tablename__ = "reports"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[str]
+    risk_score: Mapped[float]
+    report_text: Mapped[str]
+    created_by: Mapped[str]
+    created_at: Mapped[str] = mapped_column(default=now)
+
+
 class AuditLog(Base):
     __tablename__ = "audit_log"
 

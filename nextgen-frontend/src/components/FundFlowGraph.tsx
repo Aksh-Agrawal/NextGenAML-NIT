@@ -1792,52 +1792,6 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
                 </div>
               )}
 
-              {/* Pattern Scores */}
-              <div>
-                <div
-                  style={{
-                    fontSize: 10,
-                    color: "var(--text-muted)",
-                    marginBottom: 8,
-                  }}
-                >
-                  PATTERN ANALYSIS
-                </div>
-                <div className="space-y-2">
-                  {[
-                    { label: "Structuring", value: 0.35 },
-                    {
-                      label: "Velocity",
-                      value: prediction
-                        ? prediction.fraud_probability * 0.8
-                        : 0.2,
-                    },
-                    {
-                      label: "Temporal Anomaly",
-                      value: explain ? explain.risk_score / 200 : 0.15,
-                    },
-                  ].map((p) => (
-                    <div key={p.label} className="flex items-center gap-2">
-                      <span
-                        style={{
-                          fontSize: 11,
-                          color: "var(--text-secondary)",
-                          minWidth: 110,
-                        }}
-                      >
-                        {p.label}
-                      </span>
-                      <ProbabilityBar
-                        value={p.value}
-                        height={4}
-                        showLabel
-                        className="flex-1"
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-
               {/* Top Suspicious Edges */}
               {explain && explain.top_suspicious_edges.length > 0 && (
                 <div>
@@ -1941,7 +1895,7 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
                   }
                 >
                   <FileText size={13} />
-                  Generate SAR
+                  Draft SAR
                 </button>
                 <button
                   className="btn-ghost"
@@ -1960,35 +1914,6 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
         )}
       </AnimatePresence>
 
-      {/* Mini Map */}
-      <div className="mini-map">
-        <svg width="100%" height="100%" style={{ opacity: 0.7 }}>
-          {subgraph?.nodes.slice(0, 30).map((n, i) => (
-            <circle
-              key={n.id}
-              cx={8 + (i % 8) * 18 + Math.random() * 4}
-              cy={8 + Math.floor(i / 8) * 18 + Math.random() * 4}
-              r={3 + (n.risk ?? 0.5) * 4}
-                fill={isHighFraudProbability(n.risk)
-                  ? "var(--accent-red)"
-                  : "var(--graph-neutral)"}
-              opacity={0.7}
-            />
-          ))}
-        </svg>
-        <div
-          style={{
-            position: "absolute",
-            bottom: 4,
-            right: 4,
-            fontSize: 9,
-            color: "var(--text-muted)",
-            fontFamily: "Roboto Mono, JetBrains Mono, monospace",
-          }}
-        >
-          MINIMAP
-        </div>
-      </div>
     </div>
   );
 }

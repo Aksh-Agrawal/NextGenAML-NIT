@@ -13,7 +13,7 @@ def get_analytics():
     stats = graph_manager.get_stats()
     all_scores = risk_engine.score_all()
 
-    # Transaction trends (mock monthly aggregation from real data)
+    # Transaction trends by month
     df = graph_manager.get_dataframe()
     trends = {}
     if df is not None and len(df) > 0:
@@ -60,7 +60,8 @@ def get_dashboard_metrics():
     # System risk score (average of all risk scores)
     avg_risk = sum(s["risk_score"] for s in all_scores) / max(len(all_scores), 1)
 
-    # Recent activity (last 10 suspicious transactions)
+    # Recent activity (last 10 suspicious transactions), with the pattern found for the sender
+    patterns = {s["account_id"]: s["pattern_detected"] for s in all_scores}
     recent = []
     if df is not None:
         suspicious = df[df["label"] == 1].sort_values("timestamp", ascending=False).head(10)
@@ -71,7 +72,7 @@ def get_dashboard_metrics():
                 "receiver": row["receiver_account"],
                 "amount": float(row["amount"]),
                 "timestamp": str(row["timestamp"]),
-                "pattern": "Structuring pattern detected in transfer",
+                "pattern": patterns.get(row["sender_account"], "Normal"),
             })
 
     # Monthly trends

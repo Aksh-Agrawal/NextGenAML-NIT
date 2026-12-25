@@ -149,7 +149,14 @@ test("the landing page has a sign-in link for each side", async ({ page }, info)
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Customer sign in" })).toHaveAttribute("href", "/signin");
   await expect(page.getByRole("link", { name: "Bank sign in" })).toHaveAttribute("href", "/bank-signin");
+  // No invented numbers or features.
+  expect(await page.locator("body").innerText()).not.toMatch(/93%|12 ?ms|GNN|neural|FIU|Memgraph|LangChain|Gemini|operational/i);
   await page.screenshot({ path: info.outputPath("landing.png") });
+  for (const section of await page.locator("main > section").all()) {
+    await section.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(700);
+  }
+  await page.screenshot({ path: info.outputPath("landing-full.png"), fullPage: true });
   await page.goto("/bank-signin");
   await page.screenshot({ path: info.outputPath("bank-signin.png") });
   await page.goto("/signin");

@@ -776,21 +776,6 @@ h4 {
   white-space: pre-wrap;
 }
 
-/* ─── Mini Map ──────────────────────────────────────── */
-.mini-map {
-  position: absolute;
-  bottom: 20px;
-  right: 20px;
-  width: 160px;
-  height: 100px;
-  background: rgba(11, 15, 25, 0.9);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  overflow: hidden;
-  backdrop-filter: blur(8px);
- 
-}
-
 /* ─── Accordion ─────────────────────────────────────── */
 .accordion-header {
   display: flex;
