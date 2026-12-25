@@ -55,6 +55,7 @@ async def lifespan(app: FastAPI):
         logger.info(f"Loaded {count} transactions from {csv_path.name}")
     else:
         logger.warning(f"Transaction CSV not found at {csv_path}, running with empty graph")
+    simulator_service.restore()
 
     # 2. Optionally connect to Memgraph
     try:
@@ -73,10 +74,6 @@ async def lifespan(app: FastAPI):
     # 4. Pre-compute pattern detection
     risk_engine.compute_patterns()
     risk_engine.refresh_scores()
-
-    # 5. Optionally replay the simulator ledger into the graph (off by default)
-    if settings.SIMULATOR_REPLAY_LEDGER:
-        simulator_service.replay_ledger()
 
     logger.info("NextGenAML API ready!")
     logger.info("=" * 60)

@@ -59,7 +59,7 @@ export function useLiveTransactions() {
     let changed = false;
     for (const item of items) {
       const previous = recent.get(item.transaction_id);
-      if (previous && (previous.status === item.status || previous.status !== "pending_voice_confirmation")) {
+      if (previous && (previous.status === item.status || previous.status !== "pending_voice")) {
         continue;
       }
       recent.set(item.transaction_id, item);

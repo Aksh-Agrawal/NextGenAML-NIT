@@ -45,9 +45,10 @@ async def upload_csv(file: UploadFile = File(...)):
     logger.info(f"Saved uploaded CSV ({len(df)} rows) to {dest}")
 
     # Reload the entire pipeline
-    from api.main import graph_manager, inference_engine, risk_engine
+    from api.main import graph_manager, inference_engine, risk_engine, simulator_service
 
     count = graph_manager.load_from_csv(str(dest))
+    simulator_service.restore()
 
     # Retrain ML model on new data
     inference_engine.initialize()

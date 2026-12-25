@@ -8,9 +8,9 @@ the real CAM++ model separates people.
 import asyncio
 import io
 import json
-import time
 import wave
 from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 
 import numpy as np
 import pytest
@@ -18,7 +18,11 @@ from cryptography.fernet import Fernet
 
 from api.config import settings
 from api.speaker_verification import RecordingRejected, SpeakerVerifier, VoiceMatchUnavailable, keep_speech
+from api import db
+from api.models import Transaction
 from api.voice_auth_service import VoiceAuthService
+from simulator import payment_queries, payments
+from tests.conftest import balance
 
 
 class FrequencyExtractor:
@@ -87,11 +91,12 @@ def enroll(client, pitch=OWNER, seconds=60, consent="true"):
 
 
 def pay(client, to="priya@demo", **extra):
-    return client.post("/api/customer/payments", json={"to": to, "amount_paise": 500_00, **extra})
+    return client.post("/api/customer/payments", json={
+        "to": to, "amount_paise": 500_00, "idempotency_key": uuid4().hex, **extra})
 
 
-def speak(client, service, monkeypatch, confirmation_id, pitch, words=None, challenge=True):
-    path = f"/api/customer/payments/{confirmation_id}"
+def speak(client, service, monkeypatch, payment_id, pitch, words=None, challenge=True):
+    path = f"/api/customer/payments/{payment_id}"
     phrase = client.post(f"{path}/challenge").json()["phrase"] if challenge else ""
 
     async def transcribe(*args, **kwargs):
@@ -102,18 +107,18 @@ def speak(client, service, monkeypatch, confirmation_id, pitch, words=None, chal
 
 
 def test_payment_needs_kyc_then_a_matching_voice(rahul, service, monkeypatch):
-    before = service.wallet.get_balance("RAHUL")
+    before = balance("RAHUL")
     assert pay(rahul).status_code == 403
     assert enroll(rahul).json()["kyc_status"] == "active"
 
     held = pay(rahul).json()
     assert held["status"] == "awaiting_voice"
-    assert service.wallet.get_balance("RAHUL") == before
+    assert balance("RAHUL") == before
 
-    result = speak(rahul, service, monkeypatch, held["confirmation_id"], OWNER).json()
+    result = speak(rahul, service, monkeypatch, held["transaction_id"], OWNER).json()
     assert result["status"] == "approved"
     assert result["payment"]["status"] == "success"
-    assert service.wallet.get_balance("RAHUL") == before - 500
+    assert balance("RAHUL") == before - 500_00
 
 
 def test_voice_is_required_even_when_risk_checks_are_switched_off(rahul, service, monkeypatch):
@@ -124,20 +129,21 @@ def test_voice_is_required_even_when_risk_checks_are_switched_off(rahul, service
 
 def test_wrong_voice_is_stopped_after_three_attempts(rahul, service, monkeypatch):
     enroll(rahul)
-    before = service.wallet.get_balance("RAHUL")
-    cid = pay(rahul).json()["confirmation_id"]
+    before = balance("RAHUL")
+    cid = pay(rahul).json()["transaction_id"]
     statuses = [speak(rahul, service, monkeypatch, cid, STRANGER).json()["status"] for _ in range(3)]
     assert statuses == ["mismatch", "mismatch", "stopped"]
-    assert service.wallet.get_balance("RAHUL") == before
+    assert balance("RAHUL") == before
     assert rahul.post(f"/api/customer/payments/{cid}/challenge").status_code == 409
-    record = service.history()["items"][0]
+    record = payments.get(cid)
     assert record["failure_reason"] == "Voice did not match the account holder"
-    assert record["status"] == "withdrawn"
+    assert record["status"] == "stopped"
+    assert [alert["reason"] for alert in payment_queries.alerts(10)] == ["Voice did not match the account holder"]
 
 
 def test_customer_b_cannot_touch_customer_a(rahul, service, sign_in_as, monkeypatch):
     enroll(rahul)
-    cid = pay(rahul).json()["confirmation_id"]
+    cid = pay(rahul).json()["transaction_id"]
     priya = sign_in_as("PRIYA", kyc_status="pending")
     enroll(priya, pitch=STRANGER)
     path = f"/api/customer/payments/{cid}"
@@ -145,7 +151,7 @@ def test_customer_b_cannot_touch_customer_a(rahul, service, sign_in_as, monkeypa
     replies = [priya.get(f"{path}/audio"), priya.post(f"{path}/challenge"),
                priya.post(f"{path}/verify", files=files), priya.post(f"{path}/cancel")]
     assert [r.status_code for r in replies] == [404] * 4
-    assert service.voice_auth_service.get(cid)["outcome"] is None
+    assert payments.get(cid)["status"] == "pending_voice"
 
 
 def test_the_browser_cannot_choose_the_payer(rahul):
@@ -155,7 +161,8 @@ def test_the_browser_cannot_choose_the_payer(rahul):
 
 @pytest.mark.parametrize("amount", [0, -100, 0.5, "500", 10**15])
 def test_bad_amounts_are_refused(rahul, amount):
-    assert rahul.post("/api/customer/payments", json={"to": "priya@demo", "amount_paise": amount}).status_code == 422
+    assert rahul.post("/api/customer/payments", json={
+        "to": "priya@demo", "amount_paise": amount, "idempotency_key": uuid4().hex}).status_code == 422
 
 
 def test_payee_is_found_however_the_mobile_is_typed(rahul):
@@ -169,13 +176,13 @@ def test_live_feed_is_private_and_carries_no_risk_data(rahul, service, sign_in_a
     priya, neha = sign_in_as("PRIYA"), sign_in_as("NEHA")
     with rahul.websocket_connect("/ws/live") as mine, priya.websocket_connect("/ws/live") as receiver, \
             neha.websocket_connect("/ws/live") as other:
-        cid = pay(rahul).json()["confirmation_id"]
+        cid = pay(rahul).json()["transaction_id"]
         assert mine.receive_json()["payment"]["status"] == "awaiting_voice"
         speak(rahul, service, monkeypatch, cid, OWNER)
         done = mine.receive_json()
         assert done["payment"]["status"] == "success"
         assert set(done["payment"]) == {"transaction_id", "direction", "counterparty", "amount_paise", "remark",
-                                        "timestamp", "status", "message", "confirmation_id"}
+                                        "timestamp", "status", "message"}
         # Priya's first event is the settled payment: she never hears about the held one.
         assert receiver.receive_json()["payment"]["status"] == "success"
         other.send_text("ping")
@@ -190,43 +197,48 @@ def test_live_feed_stops_after_sign_out(rahul, service):
         assert ws.receive()["type"] == "websocket.close"
 
 
-def test_review_is_described_neutrally(rahul, service, monkeypatch):
+def test_risky_payment_needs_a_voice_and_then_the_bank(rahul, service, monkeypatch):
     enroll(rahul)
     monkeypatch.setattr(service, "_evaluate_transaction_risk", lambda tx, scores: {
         "score": 95.0, "level": "critical", "flags": ["layering"], "reason": "High risk transaction"})
-    reply = pay(rahul)
-    assert reply.json()["message"] == "This payment is being reviewed by your bank."
-    assert not [word for word in ("risk", "fraud", "layering", "critical", "launder", "suspicious", "analyst")
-                if word in reply.text.lower()]
+    before = balance("RAHUL"), balance("PRIYA")
+    held = pay(rahul)
+    assert held.json()["status"] == "awaiting_voice"
+    reply = speak(rahul, service, monkeypatch, held.json()["transaction_id"], OWNER)
+    assert reply.json()["payment"]["message"] == "This payment is being reviewed by your bank."
+    assert (balance("RAHUL"), balance("PRIYA")) == before
+    assert payment_queries.alerts(10)[0]["reason"] == "Manual review required before settlement"
+    for text in (held.text, reply.text, rahul.get("/api/customer/transactions").text, rahul.get("/api/customer/summary").text):
+        assert not [word for word in ("risk", "fraud", "layering", "critical", "launder", "suspicious", "alert", "score", "flag")
+                    if word in text.lower()]
 
 
 def test_sentence_is_required_single_use_and_expires(rahul, service, monkeypatch):
-    voice = service.voice_auth_service
     enroll(rahul)
-    before = service.wallet.get_balance("RAHUL")
-    cid = pay(rahul).json()["confirmation_id"]
+    before = balance("RAHUL")
+    cid = pay(rahul).json()["transaction_id"]
     assert speak(rahul, service, monkeypatch, cid, OWNER, words="yes confirm").json()["status"] == "retry"
     assert speak(rahul, service, monkeypatch, cid, OWNER, challenge=False).json()["status"] == "retry"
-    voice.new_challenge(cid)
-    code, _ = voice._challenges[cid]
-    voice._challenges[cid] = (code, time.monotonic() - 1)
+    rahul.post(f"/api/customer/payments/{cid}/challenge")
+    with db.write() as session:
+        session.get(Transaction, cid).challenge_expires_at = 1
     assert "expired" in speak(rahul, service, monkeypatch, cid, OWNER, challenge=False).json()["message"]
-    assert service.wallet.get_balance("RAHUL") == before
+    assert balance("RAHUL") == before
     assert speak(rahul, service, monkeypatch, cid, OWNER, words="Cancel.").json()["status"] == "cancelled"
 
 
 def test_customer_can_cancel(rahul, service):
     enroll(rahul)
-    cid = pay(rahul).json()["confirmation_id"]
+    cid = pay(rahul).json()["transaction_id"]
     assert rahul.post(f"/api/customer/payments/{cid}/cancel").json()["status"] == "cancelled"
 
 
 def test_simultaneous_responses_settle_once(rahul, service, monkeypatch):
     voice = service.voice_auth_service
     enroll(rahul)
-    before = service.wallet.get_balance("RAHUL")
-    cid = pay(rahul).json()["confirmation_id"]
-    phrase = voice.new_challenge(cid)["phrase"]
+    before = balance("RAHUL")
+    cid = pay(rahul).json()["transaction_id"]
+    phrase = voice.new_challenge(payments.get(cid))["phrase"]
 
     async def transcribe(*args, **kwargs):
         await asyncio.sleep(0.05)
@@ -238,7 +250,7 @@ def test_simultaneous_responses_settle_once(rahul, service, monkeypatch):
         replies = list(pool.map(
             lambda _: rahul.post(f"/api/customer/payments/{cid}/verify", files=files), range(4)))
     assert sum(r.status_code == 200 and r.json()["status"] == "approved" for r in replies) == 1
-    assert service.wallet.get_balance("RAHUL") == before - 500
+    assert balance("RAHUL") == before - 500_00
 
 
 def test_enrolment_needs_consent_and_speech_and_happens_once(rahul, matcher):
@@ -304,7 +316,7 @@ def test_phrase_matching(heard, ok):
 
 def test_unreadable_speech_service_reply_is_not_shown(rahul, service, monkeypatch):
     enroll(rahul)
-    cid = pay(rahul).json()["confirmation_id"]
+    cid = pay(rahul).json()["transaction_id"]
 
     async def broken(*args, **kwargs):
         raise json.JSONDecodeError("Expecting value", "<html>", 0)

@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 const BANK_PAGES = ["/bank", "/bank/fund-flow", "/bank/alerts", "/bank/patterns", "/bank/behavioral",
   "/bank/reports", "/bank/monitor", "/bank/simulator"];
-const CUSTOMER_PAGES = ["/app", "/app/kyc", "/app/profile"];
+const CUSTOMER_PAGES = ["/app", "/app/kyc", "/app/pay", "/app/transactions", "/app/profile"];
 const PASSWORD = "a demo password";
 const AML_WORDS = /launder|suspicious|\baml\b|fraud|risk/i;
 
@@ -51,9 +51,9 @@ test("a customer opens an account, signs in and stays on the customer side", asy
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL("/app/kyc");
 
-  for (const path of ["/app", "/app/profile"]) {
+  for (const path of ["/app", "/app/pay", "/app/profile"]) {
     await page.goto(path);
-    await expect(page.getByText(id)).toBeVisible();
+    await expect(page.getByText(path === "/app/pay" ? "Set up your voice first" : id)).toBeVisible();
     await expect(linksTo(page, "/bank")).toHaveCount(0);
     expect(await page.title()).toBe("NextGen Bank");
     expect(await page.locator("body").innerText()).not.toMatch(AML_WORDS);

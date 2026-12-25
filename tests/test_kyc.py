@@ -28,7 +28,8 @@ def test_kyc_opens_one_wallet_and_upi_id(new_customer):
     client, login_id = new_customer()
     before = client.get("/api/auth/me").json()
     assert (before["kyc_status"], before["upi_id"], before["balance_paise"]) == ("pending", None, 0)
-    assert client.post("/api/customer/payments", json={"to": "priya@demo", "amount_paise": 100}).status_code == 403
+    assert client.post("/api/customer/payments", json={
+        "to": "priya@demo", "amount_paise": 100, "idempotency_key": "k" * 16}).status_code == 403
 
     reply = enroll(client)
     assert reply.json()["kyc_status"] == "active"

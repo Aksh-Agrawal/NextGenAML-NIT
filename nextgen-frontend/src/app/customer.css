@@ -34,7 +34,7 @@
 .account-form { display: grid; gap: 18px; }
 .account-form label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
 .account-form small { font-size: 13px; font-weight: 400; color: var(--ink-soft); }
-.account-form input:not([hidden]) {
+.account-form :is(input:not([hidden]), select) {
   width: 100%;
   min-height: 48px;
   padding: 0 14px;
@@ -104,7 +104,7 @@
   border-top: 1px solid var(--line);
   background: var(--field);
 }
-.customer .customer-nav a { display: grid; flex: 1; justify-items: center; gap: 3px; padding: 10px; color: var(--ink-soft); font-size: 13px; font-weight: 600; text-decoration: none; }
+.customer .customer-nav a { display: grid; flex: 1; justify-items: center; gap: 3px; padding: 10px 2px; color: var(--ink-soft); font-size: 13px; font-weight: 600; text-decoration: none; }
 .customer .customer-nav a[aria-current] { color: var(--ink); box-shadow: inset 0 3px var(--ink); }
 .customer-main { display: grid; gap: 20px; width: min(100%, 640px); margin: 0 auto; padding: 8px 20px 110px; }
 
@@ -123,6 +123,7 @@
 .profile-list dd { font-weight: 600; overflow-wrap: anywhere; }
 .quiet-button { min-height: 48px; border: 1px solid var(--note-line); border-radius: 10px; background: transparent; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
 
+.customer :is(.customer-main, .customer-panel) > a:not([class]) { text-decoration: underline; font-weight: 600; }
 .customer-main > p { color: var(--ink-soft); }
 .customer-panel ul { display: grid; gap: 8px; padding-left: 20px; list-style: disc; }
 .consent { display: flex; align-items: flex-start; gap: 12px; cursor: pointer; }
@@ -133,6 +134,55 @@
 .mic-level div { height: 100%; background: var(--success); }
 .upi-panel { justify-items: center; text-align: center; }
 .upi-panel strong { font-size: 20px; overflow-wrap: anywhere; }
+
+.stack { display: grid; gap: 20px; }
+.stack[hidden] { display: none; }
+
+/* Money: lists, receipt and the spending trend */
+.customer-panel .payment-list { gap: 0; padding: 0; list-style: none; }
+.payment-list li + li { border-top: 1px solid var(--line); }
+.payment-list a { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; padding: 12px 0; font-weight: 600; text-decoration: none; }
+.payment-list a > :nth-child(even) { text-align: right; font-variant-numeric: tabular-nums; }
+.payment-list a > :first-child { overflow-wrap: anywhere; }
+.payment-list small { color: var(--ink-soft); font-size: 13px; font-weight: 400; }
+.payment-list .amount-in { color: var(--success); }
+.payment-list .amount-unsent { color: var(--ink-soft); font-weight: 400; }
+.customer .status-awaiting_voice { color: var(--ink); font-weight: 600; text-decoration: underline var(--marigold) 3px; text-underline-offset: 3px; }
+.customer .status-failed { color: var(--danger); }
+.receipt > strong { font-size: 36px; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.receipt .profile-list, .customer-panel .profile-list { display: grid; gap: 12px; }
+.receipt-status { font-weight: 600; }
+.receipt-status.status-success { color: var(--success); }
+.month-totals { grid-template-columns: 1fr 1fr; }
+.month-totals dt { color: var(--ink-soft); font-size: 14px; }
+.month-totals dd { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.trend-value { color: var(--ink-soft); }
+.trend-value strong { color: var(--ink); font-size: 20px; font-variant-numeric: tabular-nums; }
+.trend { display: flex; height: 112px; border-bottom: 1px solid var(--line); }
+.trend li { flex: 1; }
+.trend button { display: flex; align-items: flex-end; justify-content: center; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
+.trend span { width: min(62%, 20px); border-radius: 4px 4px 0 0; background: var(--note-line); }
+.trend button:is(:hover, :focus) span { background: var(--ink); }
+.trend-ends { display: flex; justify-content: space-between; color: var(--ink-soft); font-size: 13px; }
+
+/* Paying */
+.customer-panel .payee-list { gap: 0; padding: 0; list-style: none; }
+.payee-list li + li { border-top: 1px solid var(--line); }
+.payee-list button { display: grid; justify-items: start; width: 100%; min-height: 56px; padding: 8px 0; align-content: center; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.payee-list small { color: var(--ink-soft); font-size: 13px; font-weight: 400; overflow-wrap: anywhere; }
+.account-form input.amount-input { min-height: 64px; font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.voice-payment strong { font-size: 24px; font-variant-numeric: tabular-nums; }
+.voice-status { font-weight: 600; }
+.voice-phrase { padding: 18px; border-radius: 6px; background: var(--note); font-size: 22px; font-weight: 600; line-height: 1.4; }
+.voice-dot { width: 16px; height: 16px; border-radius: 50%; background: var(--line); }
+.voice-dot[data-speaking="true"] { background: var(--success); }
+
+.history-filters { grid-template-columns: 1fr 1fr; gap: 12px; }
+.history-filters label { grid-template-columns: minmax(0, 1fr); }
+.history-filters :is(input, select) { min-width: 0; }
+.history-filters .wide { grid-column: 1 / -1; }
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
+.pager button { padding: 0 18px; }
 
 .session-wait { display: grid; place-content: center; justify-items: center; gap: 14px; min-height: 100dvh; padding: 20px; text-align: center; }
 

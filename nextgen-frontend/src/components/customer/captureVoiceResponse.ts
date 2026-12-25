@@ -11,9 +11,9 @@ interface CaptureOptions {
 }
 
 export async function captureVoiceResponse({ signal, onReady, onSound }: CaptureOptions): Promise<Blob | null> {
-  if (!window.isSecureContext) throw new Error("Open the simulator on HTTPS or localhost to use the microphone.");
+  if (!window.isSecureContext) throw new Error("Open the app on HTTPS or localhost to use the microphone.");
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-    throw new Error("This browser can't record microphone audio. Open the simulator in Chrome or Edge.");
+    throw new Error("This browser can't record microphone audio. Open the app in Chrome or Edge.");
   }
 
   const stream = await navigator.mediaDevices.getUserMedia({

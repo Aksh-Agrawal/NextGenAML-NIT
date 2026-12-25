@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from sqlalchemy import CheckConstraint, ForeignKey, String
+from sqlalchemy import JSON, CheckConstraint, ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -32,6 +32,8 @@ class Account(Base):
     avatar_color: Mapped[str] = mapped_column(default="")
     kyc_status: Mapped[str] = mapped_column(default="pending")
     frozen: Mapped[bool] = mapped_column(default=False)
+    voice_failures: Mapped[int] = mapped_column(default=0, server_default="0")      # in a row, across payments
+    voice_locked_until: Mapped[int] = mapped_column(default=0, server_default="0")
     created_at: Mapped[str] = mapped_column(default=now)
 
 
@@ -60,6 +62,62 @@ class LoginSession(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     expires_at: Mapped[int] = mapped_column(index=True)
     user: Mapped[User] = relationship(lazy="joined")
+
+
+class Transaction(Base):
+    """One payment. A held payment is a row whose status is still waiting."""
+    __tablename__ = "transactions"
+    __table_args__ = (
+        CheckConstraint("amount_paise > 0", name="amount_positive"),
+        CheckConstraint("sender != receiver", name="two_accounts"),
+        CheckConstraint(
+            "status IN ('pending_voice', 'under_review', 'success', 'failed', 'cancelled', 'expired', 'stopped', 'rejected')",
+            name="status_known",
+        ),
+        UniqueConstraint("sender", "idempotency_key"),
+        Index("ix_transactions_sender_created_at", "sender", "created_at"),
+        Index("ix_transactions_receiver_created_at", "receiver", "created_at"),
+        Index("ix_transactions_status_expires_at", "status", "expires_at"),
+    )
+
+    transaction_id: Mapped[str] = mapped_column(primary_key=True)
+    sender: Mapped[str] = mapped_column(ForeignKey("accounts.account_id"))
+    receiver: Mapped[str] = mapped_column(ForeignKey("accounts.account_id"))
+    amount_paise: Mapped[int]
+    remark: Mapped[str] = mapped_column(default="")
+    status: Mapped[str]
+    failure_reason: Mapped[str | None]                       # for the bank; customers get neutral wording
+    simulated: Mapped[bool]
+    idempotency_key: Mapped[str | None]
+    created_at: Mapped[str] = mapped_column(default=now, index=True)
+    settled_at: Mapped[str | None]
+    expires_at: Mapped[int | None]
+
+    device_id: Mapped[str] = mapped_column(default="")
+    ip: Mapped[str] = mapped_column(default="")
+    location: Mapped[str] = mapped_column(default="")
+    risk_score: Mapped[float]
+    risk_level: Mapped[str]
+    flags: Mapped[list] = mapped_column(JSON)
+    reason: Mapped[str]
+    sender_risk: Mapped[float]
+    receiver_risk: Mapped[float]
+
+    challenge: Mapped[str | None]                            # the one-time code, removed when used
+    challenge_expires_at: Mapped[int | None]
+    voice_mismatches: Mapped[int] = mapped_column(default=0)
+    voice_score: Mapped[float | None]
+
+
+class Alert(Base):
+    """Bank only."""
+    __tablename__ = "alerts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    transaction_id: Mapped[str] = mapped_column(ForeignKey("transactions.transaction_id"), index=True)
+    severity: Mapped[str]
+    reason: Mapped[str]
+    created_at: Mapped[str] = mapped_column(default=now)
 
 
 class AuditLog(Base):

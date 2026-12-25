@@ -80,11 +80,6 @@ class Settings:
     SARVAM_STT_MODEL: str = os.getenv("SARVAM_STT_MODEL", "saaras:v4")
 
     # --- Transaction Simulator ---
-    SIMULATOR_REPLAY_LEDGER: bool = os.getenv("SIMULATOR_REPLAY_LEDGER", "false").strip().lower() in (
-        "1", "true", "yes", "on",
-    )
-    SIMULATOR_LEDGER_PATH: Path = BASE_DIR / "data" / "simulator_ledger.jsonl"
-    SIMULATOR_ALERTS_PATH: Path = BASE_DIR / "data" / "simulator_alerts.jsonl"
     SIMULATOR_MAX_TPS: int = int(os.getenv("SIMULATOR_MAX_TPS", "100"))
 
     # --- CORS ---

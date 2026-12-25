@@ -8,7 +8,7 @@ import { LoadingState, StatPill } from "@/components/ui";
 
 export function VoiceAuthDashboard() {
   const {
-    data: pending = [],
+    data: active = [],
     isLoading,
     refetch,
   } = useQuery({
@@ -21,8 +21,6 @@ export function VoiceAuthDashboard() {
     queryFn: api.voiceStats,
     refetchInterval: 5_000,
   });
-
-  const active = pending.filter((item) => !item.outcome);
 
   return (
     <div className="card" style={{ overflow: "hidden" }}>
@@ -78,16 +76,15 @@ export function VoiceAuthDashboard() {
                   <th>Customer</th>
                   <th>Transaction</th>
                   <th>Risk</th>
-                  <th>Status</th>
-                  <th>Notes</th>
+                  <th>Reason</th>
                   <th>Mismatches</th>
                 </tr>
               </thead>
               <tbody>
                 {active.map((item) => (
-                  <tr key={item.confirmation_id}>
+                  <tr key={item.transaction_id}>
                     <td style={{ fontSize: 10, whiteSpace: "nowrap" }}>
-                      {formatTimestamp(item.created_at)}
+                      {formatTimestamp(item.timestamp)}
                     </td>
                     <td>
                       <div style={{ fontSize: 12, fontWeight: 700 }}>
@@ -102,10 +99,10 @@ export function VoiceAuthDashboard() {
                           color: "var(--accent-amber)",
                         }}
                       >
-                        {formatAmount(item.transaction.amount)}
+                        {formatAmount(item.amount)}
                       </div>
                       <div style={{ fontSize: 10, color: "var(--text-muted)" }}>
-                        {item.transaction.sender} to {item.transaction.receiver}
+                        {item.sender} to {item.receiver}
                       </div>
                     </td>
                     <td
@@ -113,17 +110,12 @@ export function VoiceAuthDashboard() {
                         fontSize: 12,
                         fontFamily: "JetBrains Mono, monospace",
                         color:
-                          item.tx_risk.score >= 80
+                          item.risk_score >= 80
                             ? "var(--accent-red)"
                             : "var(--accent-amber)",
                       }}
                     >
-                      {item.tx_risk.score.toFixed(1)}%
-                    </td>
-                    <td>
-                      <span className="soft-tag soft-tag-medium">
-                        {item.status.split("_").join(" ")}
-                      </span>
+                      {item.risk_score.toFixed(1)}%
                     </td>
                     <td
                       style={{
@@ -132,7 +124,7 @@ export function VoiceAuthDashboard() {
                         maxWidth: 260,
                       }}
                     >
-                      {item.notes}
+                      {item.reason}
                     </td>
                     <td>{item.voice_mismatches ?? 0} of 3</td>
                   </tr>

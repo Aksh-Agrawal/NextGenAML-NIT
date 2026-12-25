@@ -13,12 +13,16 @@ from api.models import Account, User
 from graph_db.manager import GraphManager
 from ml.inference import InferenceEngine
 from ml.risk_engine import RiskEngine
-from simulator.alert_registry import AlertRegistry
-from simulator.ledger import JsonlLedger
 from simulator.seed_accounts import ensure_accounts
 from simulator.service import SimulatorService
 
 PASSWORD = "correct horse battery"
+
+
+def balance(account_id):
+    """In paise, straight from the database."""
+    with db.read() as session:
+        return session.get(Account, account_id).balance_paise
 
 
 @pytest.fixture(scope="session")
@@ -65,12 +69,8 @@ def risk_engine(graph_manager, inference):
 
 
 @pytest.fixture()
-def service(graph_manager, inference, risk_engine, tmp_path):
-    svc = SimulatorService(graph_manager, inference, risk_engine)
-    # Isolate ledger + alert persistence from the repo's real data files.
-    svc.ledger = JsonlLedger(tmp_path / "ledger.jsonl")
-    svc.alert_registry = AlertRegistry(JsonlLedger(tmp_path / "alerts.jsonl"))
-    return svc
+def service(graph_manager, inference, risk_engine):
+    return SimulatorService(graph_manager, inference, risk_engine)
 
 
 @pytest.fixture()

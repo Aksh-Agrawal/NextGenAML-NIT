@@ -198,7 +198,7 @@ export function HistoryTable() {
                     colSpan={8}
                     style={{ textAlign: "center", color: "var(--text-muted)", padding: 24 }}
                   >
-                    No transactions yet – send one from the phone or start the stream.
+                    No transactions yet. Start the stream to generate some.
                   </td>
                 </tr>
               )}
@@ -229,13 +229,13 @@ export function HistoryTable() {
                           color:
                             t.status === "success"
                               ? "var(--accent-green)"
-                              : t.status === "pending_voice_confirmation" ||
-                                  t.status === "manual_review"
+                              : t.status === "pending_voice" ||
+                                  t.status === "under_review"
                                 ? "var(--accent-amber)"
                               : "var(--accent-red)",
                         }}
                       >
-                        {t.status}
+                        {t.status.replace("_", " ")}{t.simulated && " (simulated)"}
                       </span>
                     </td>
                     <td>

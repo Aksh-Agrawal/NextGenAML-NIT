@@ -139,7 +139,7 @@ def test_signup_creates_a_customer_who_still_needs_kyc(browser):
     with db.read() as session:
         account = session.scalar(select(User).where(User.login_id == login_id)).account
         assert (account.mobile, account.balance_paise, account.upi_id) == ("9820011223", 0, None)
-    assert client.post("/api/customer/payments", json={"to": "priya@demo", "amount_paise": 100}).status_code == 403
+    assert client.post("/api/customer/payments", json={"to": "priya@demo", "amount_paise": 100, "idempotency_key": "k" * 16}).status_code == 403
 
 
 @pytest.mark.parametrize("changes", [

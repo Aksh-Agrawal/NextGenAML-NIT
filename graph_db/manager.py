@@ -55,6 +55,17 @@ class GraphManager:
         )
         return len(df)
 
+    def add_history(self, transactions: list[dict]) -> None:
+        """Add many past transactions with one rebuild, which is far faster than one by one."""
+        if not transactions:
+            return
+        rows = pd.DataFrame(transactions).rename(columns={"sender": "sender_account", "receiver": "receiver_account"})
+        rows["timestamp"] = pd.to_datetime(rows["timestamp"], utc=True, format="ISO8601").dt.tz_localize(None)
+        self._df = rows if self._df is None else pd.concat([self._df, rows], ignore_index=True)
+        self._df = self._df.sort_values("timestamp").reset_index(drop=True)
+        self._build_graph()
+        self._compute_account_features()
+
     def _build_graph(self):
         """Build NetworkX directed graph from DataFrame."""
         self.G.clear()

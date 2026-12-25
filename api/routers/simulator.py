@@ -14,6 +14,7 @@ from api.schemas import (
     SimulatorStreamRequest,
     SimulatorPresetRequest,
 )
+from simulator import payment_queries
 from simulator.presets import PRESET_REGISTRY, PRESET_LABELS, build_generator
 from simulator.stream_engine import build_random_generator
 
@@ -40,10 +41,10 @@ async def simulate(req: SimulatorSimulateRequest):
         raise HTTPException(status_code=404, detail=f"Unknown preset: {req.preset}")
 
     if req.preset:
-        gen = build_generator(req.preset, service.wallet.ids(), random.Random())
+        gen = build_generator(req.preset, service.wallet.demo_ids(), random.Random())
         tx = next(gen)
     else:
-        tx = next(build_random_generator(service.wallet.ids(), random.Random()))
+        tx = next(build_random_generator(service.wallet.demo_ids(), random.Random()))
 
     return await service.publish(tx)
 
@@ -76,7 +77,7 @@ def get_history(
     limit: int = Query(50, ge=1, le=500),
 ):
     """Filtered + paginated transaction history."""
-    return _service().history(
+    return payment_queries.bank_history(
         date_from=date_from, date_to=date_to, risk_level=risk_level,
         sender=sender, receiver=receiver, min_amount=min_amount,
         max_amount=max_amount, page=page, limit=limit,
@@ -85,8 +86,8 @@ def get_history(
 
 @router.get("/alerts")
 def get_alerts(limit: int = Query(100, ge=1, le=500)):
-    """Live simulator alert registry."""
-    return _service().alerts(limit=limit)
+    """Payment alerts, newest first."""
+    return payment_queries.alerts(limit)
 
 
 @router.get("/stats")

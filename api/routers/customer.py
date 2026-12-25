@@ -5,9 +5,11 @@ import json
 import re
 import secrets
 import threading
+from datetime import date
+from typing import Literal
 
 import httpx
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field
@@ -15,9 +17,8 @@ from sqlalchemy import select
 
 from api import db, security
 from api.models import Account, User
-from api.schemas import SimulatorPayRequest
 from api.speaker_verification import RecordingRejected, VoiceMatchUnavailable, read_wav
-from simulator.customer_view import customer_view
+from simulator import payment_queries, payments
 
 router = APIRouter(prefix="/api/customer", tags=["Customer"])
 
@@ -33,6 +34,11 @@ class PaymentRequest(BaseModel):
     to: str = Field(min_length=3, max_length=80, description="UPI ID or mobile number")
     amount_paise: int = Field(gt=0, le=MAX_PAYMENT_PAISE, strict=True)
     remark: str = Field("", max_length=80)
+    idempotency_key: str = Field(min_length=16, max_length=64, description="New for each payment, same for each retry")
+
+
+class PayeeRequest(BaseModel):
+    to: str = Field(min_length=3, max_length=80, description="UPI ID or mobile number")
 
 
 def _voice():
@@ -109,79 +115,142 @@ async def enroll_voice(audio: UploadFile = File(...), consent: bool = Form(False
 
 
 # ── Payments ──────────────────────────────────────────
-def _view(envelope: dict, user: User) -> dict | None:
-    return customer_view(envelope["transaction"], user.account_id, _voice().simulator.wallet)
+def _find_payee(to: str, user: User) -> Account:
+    # Limited, so nobody can collect names by trying many numbers.
+    security.take_attempt({f"payee:{user.id}": 60})
+    payee = _voice().simulator.wallet.find_payee(to)
+    if payee is None:
+        raise HTTPException(status_code=404, detail="No account uses this UPI ID or mobile number.")
+    if payee.account_id == user.account_id:
+        raise HTTPException(status_code=400, detail="This is your own account. Choose someone else.")
+    return payee
+
+
+def _may_pay(user: User) -> None:
+    if user.account.kyc_status != "active" or not _voice().matcher.is_enrolled(user.account_id):
+        raise HTTPException(status_code=403, detail="Complete voice KYC before making a payment.")
+    if user.account.frozen:
+        raise HTTPException(status_code=403, detail="Payments from this account are paused. Contact your bank.")
+    try:
+        payments.ensure_unlocked(user.account)
+    except payments.VoiceLocked as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from None
+
+
+@router.get("/summary")
+def summary(user: User = Depends(security.current_user)):
+    payments.expire_old()
+    return payment_queries.customer_summary(user.account_id)
+
+
+@router.get("/payees")
+def recent_payees(user: User = Depends(security.current_user)):
+    return payment_queries.recent_payees(user.account_id)
+
+
+# POST keeps mobile numbers out of addresses and server logs.
+@router.post("/payees/lookup")
+def find_payee(req: PayeeRequest, user: User = Depends(security.current_user)):
+    payee = _find_payee(req.to, user)
+    return {"name": payee.name, "upi_id": payee.upi_id}
+
+
+@router.get("/transactions")
+def transactions(
+    search: str = Query("", max_length=80), direction: Literal["in", "out"] | None = None,
+    status: Literal["success", "awaiting_voice", "under_review", "cancelled", "failed"] | None = None,
+    date_from: date | None = None, date_to: date | None = None,
+    page: int = Query(1, ge=1, le=10_000), limit: int = Query(20, ge=1, le=50),
+    user: User = Depends(security.current_user),
+):
+    payments.expire_old()
+    return payment_queries.customer_history(
+        user.account_id, search=search.strip(), direction=direction, status=status,
+        date_from=date_from, date_to=date_to, page=page, limit=limit,
+    )
+
+
+def _view(payment_id: str, user: User) -> dict:
+    payment = payment_queries.customer_payment(user.account_id, payment_id)
+    if payment is None:
+        raise HTTPException(status_code=404, detail="Payment not found.")
+    return payment
+
+
+@router.get("/transactions/{payment_id}")
+def transaction(payment_id: str, user: User = Depends(security.current_user)):
+    payments.expire_old()
+    return _view(payment_id, user)
 
 
 @router.post("/payments")
 async def pay(req: PaymentRequest, user: User = Depends(security.current_user)):
-    voice = _voice()
-    service = voice.simulator
-    if user.account.kyc_status != "active" or not voice.matcher.is_enrolled(user.account_id):
-        raise HTTPException(status_code=403, detail="Complete voice KYC before making a payment.")
-    if user.account.frozen:
-        raise HTTPException(status_code=403, detail="Payments from this account are paused. Contact your bank.")
-    to = req.to.strip()
+    _may_pay(user)
+    payee = _find_payee(req.to, user)
     try:
-        tx = service.prepare_payment(SimulatorPayRequest(
-            sender=user.account_id, amount=req.amount_paise / 100, remark=req.remark,
-            **({"to_upi_id": to} if "@" in to else {"to_mobile": to}),
-        ))
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from None
-    tx["require_voice"] = True
-    return _view(await service.publish(tx), user)
+        payment = await _voice().simulator.start_payment({
+            "sender": user.account_id, "receiver": payee.account_id, "amount_paise": req.amount_paise,
+            "remark": req.remark.strip(), "idempotency_key": req.idempotency_key, "simulated": False,
+        })
+    except payments.PaymentError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    return _view(payment["transaction_id"], user)
 
 
-def _own_payment(confirmation_id: str, user: User = Depends(security.current_user)) -> dict:
-    item = _voice().get(confirmation_id)
-    if item is None or item["transaction"]["sender"] != user.account_id:
+def _own_payment(payment_id: str, user: User = Depends(security.current_user)) -> dict:
+    """A payment this customer is sending. Anything else does not exist for them."""
+    payment = payments.get(payment_id)
+    if payment is None or payment["sender"] != user.account_id:
         raise HTTPException(status_code=404, detail="Payment not found.")
-    return item
+    return payment
 
 
-@router.get("/payments/{confirmation_id}/audio")
-async def payment_audio(item: dict = Depends(_own_payment)):
+def _limit_speech(user: User) -> None:
+    """Each spoken prompt and each check uses paid speech credit."""
+    security.take_attempt({f"speech:{user.id}": 60})
+
+
+@router.get("/payments/{payment_id}/audio")
+async def payment_audio(payment: dict = Depends(_own_payment), user: User = Depends(security.current_user)):
     voice = _voice()
-    if item["outcome"] is not None:
-        raise HTTPException(status_code=404, detail="Payment not found.")
+    _limit_speech(user)
+    if payment["status"] != "pending_voice":
+        raise HTTPException(status_code=409, detail=str(payments.NotWaiting()))
     try:
-        audio = await voice.sarvam.text_to_speech(item["prompt"], language_code="en-IN")
+        audio = await voice.sarvam.text_to_speech(voice.prompt(payment), language_code="en-IN")
     except (httpx.HTTPError, ValueError, RuntimeError) as exc:
         raise _unavailable(exc) from None
-    return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+    return Response(audio, media_type="audio/wav")
 
 
-@router.post("/payments/{confirmation_id}/challenge")
-def voice_challenge(item: dict = Depends(_own_payment)):
+@router.post("/payments/{payment_id}/challenge")
+def voice_challenge(payment: dict = Depends(_own_payment)):
     try:
-        return _voice().new_challenge(item["confirmation_id"])
-    except ValueError as exc:
+        return _voice().new_challenge(payment)
+    except payments.PaymentError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
 
 
-@router.post("/payments/{confirmation_id}/verify")
-async def verify_response(audio: UploadFile = File(...), item: dict = Depends(_own_payment),
+@router.post("/payments/{payment_id}/verify")
+async def verify_response(audio: UploadFile = File(...), payment: dict = Depends(_own_payment),
                           user: User = Depends(security.current_user)):
     """The only way to approve a payment."""
+    _limit_speech(user)
     recording = await _read_recording(audio, MAX_RESPONSE_AUDIO_BYTES)
     try:
-        result = await _voice().verify_in_browser(item["confirmation_id"], recording)
-    # An unreadable reply from Sarvam is also a ValueError, so it must be caught first.
+        result = await _voice().verify(payment, recording)
+    except payments.PaymentError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
     except (json.JSONDecodeError, VoiceMatchUnavailable, httpx.HTTPError, RuntimeError) as exc:
         raise _unavailable(exc) from None
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from None
     # Match scores are for the bank only.
-    return {
-        "status": result["status"], "message": result["message"], "transcript": result["transcript"],
-        "payment": _view(result["envelope"], user) if result["envelope"] else None,
-    }
+    return {**result, "payment": _view(payment["transaction_id"], user) if result["payment"] else None}
 
 
-@router.post("/payments/{confirmation_id}/cancel")
-async def cancel_payment(item: dict = Depends(_own_payment), user: User = Depends(security.current_user)):
+@router.post("/payments/{payment_id}/cancel")
+async def cancel_payment(payment: dict = Depends(_own_payment), user: User = Depends(security.current_user)):
     try:
-        return _view(await _voice().publish_decision(item["confirmation_id"], decision="denied"), user)
-    except ValueError as exc:
+        await _voice().cancel(payment["transaction_id"])
+    except payments.PaymentError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
+    return _view(payment["transaction_id"], user)

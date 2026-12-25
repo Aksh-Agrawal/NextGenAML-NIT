@@ -114,7 +114,7 @@ class StreamEngine:
         self._pause.set()
         self._count = 0
         self._rng = random.Random()
-        self._generator = build_generator(preset, self.service.wallet.ids(), self._rng)
+        self._generator = build_generator(preset, self.service.wallet.demo_ids(), self._rng)
         self._task = asyncio.get_running_loop().create_task(self._run())
         return {"state": "running", "tps": tps, "preset": preset, "processed": 0}
 
@@ -151,7 +151,7 @@ class StreamEngine:
                 await self._pause.wait()
                 if self._generator is None:
                     self._generator = build_random_generator(
-                        self.service.wallet.ids(), self._rng)
+                        self.service.wallet.demo_ids(), self._rng)
                 tx = next(self._generator, None)
                 if tx is None:
                     self._state = "completed"

@@ -6,6 +6,7 @@ from api.routers import (
     accounts, alerts, analytics, behavioral, explain, graph, model_info, patterns,
     predictions, reports, simulator, timeline, upload,
 )
+from simulator import payment_queries, payments
 
 router = APIRouter(prefix="/api/bank")
 for module in (accounts, alerts, analytics, behavioral, explain, graph, model_info, patterns,
@@ -34,12 +35,13 @@ def _voice():
 
 @router.get("/voice/pending", tags=["Voice"])
 def voice_checks():
-    return _voice().list_pending()
+    payments.expire_old()
+    return payment_queries.waiting_for_voice()
 
 
 @router.get("/voice/stats", tags=["Voice"])
 def voice_stats():
-    return _voice().stats()
+    return payment_queries.voice_stats()
 
 
 @router.get("/voice/enrollments", tags=["Voice"])

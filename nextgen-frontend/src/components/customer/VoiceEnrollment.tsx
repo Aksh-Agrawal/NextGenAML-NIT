@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { microphoneError, toWav } from "@/components/simulator/wavRecording";
+import { microphoneError, toWav } from "./wavRecording";
 import { ApiError, api } from "@/lib/api";
 
 const RECORD_SECONDS = 120;

@@ -236,13 +236,7 @@ export interface SimulatorHistoryItem {
   channel: string;
   status: string;
   failure_reason?: string | null;
-  confirmation_id?: string | null;
-  voice_status?: string | null;
-  voice_outcome?: string | null;
-  voice_notes?: string | null;
-  voice_call_sid?: string | null;
-  voice_prompt?: string | null;
-  voice_transcript?: Array<{ speaker: string; text: string; timestamp: string }>;
+  simulated: boolean;
   risk_score: number;
   risk_level: RiskLevel;
   flags: string[];
@@ -299,45 +293,59 @@ export interface LiveEnvelope {
   stats: SimulatorStats;
 }
 
-export interface VoiceConfirmation {
-  confirmation_id: string;
+/** A payment waiting for the payer's voice, as the bank sees it. */
+export interface VoiceCheck {
   transaction_id: string;
-  transaction: {
-    sender: string;
-    receiver: string;
-    amount: number;
-    currency: string;
-    transaction_id: string;
-    timestamp: string;
-  };
-  tx_risk: SimulatorTxnRisk;
   customer_name: string;
-  status: string;
-  voice_score?: number | null;
-  voice_mismatches?: number;
-  flagged?: boolean;
-  prompt: string;
-  transcript: Array<{ speaker: string; text: string; timestamp: string }>;
-  notes: string;
-  outcome?: string | null;
-  created_at: string;
-  updated_at: string;
+  sender: string;
+  receiver: string;
+  amount: number;
+  timestamp: string;
+  risk_score: number;
+  reason: string;
+  voice_mismatches: number;
 }
 
 export interface VoiceStats {
-  total: number;
   pending: number;
   confirmed: number;
   denied: number;
+}
+
+// ── Customer app ───────────────────────────────────────
+
+export interface Payee {
+  name: string;
+  upi_id: string;
+}
+
+export interface Payment {
+  transaction_id: string;
+  direction: "in" | "out";
+  counterparty: Payee;
+  amount_paise: number;
+  remark: string;
+  timestamp: string;
+  status: "success" | "awaiting_voice" | "under_review" | "cancelled" | "failed";
+  message: string;
+}
+
+export interface AccountSummary {
+  balance_paise: number;
+  upi_id: string;
+  month_out_paise: number;
+  month_in_paise: number;
+  trend: Array<{ date: string; amount_paise: number }>;
+  top_payees: Array<Payee & { amount_paise: number }>;
+  recent: Payment[];
 }
 
 export interface VoiceVerifyResult {
   status: "approved" | "cancelled" | "stopped" | "mismatch" | "retry";
   message: string;
   transcript: string;
-  score: number | null;
-  threshold: number;
-  envelope: LiveEnvelope | null;
+  /** Set once the payment is decided. */
+  payment: Payment | null;
 }
 
 export interface SimulatorPresetInfo {
@@ -720,30 +728,46 @@ export const api = {
     ),
 
   // ── Voice: read-only for the bank ────────────────────
-  voicePending: () => fetchAPI<VoiceConfirmation[]>("/voice/pending"),
+  voicePending: () => fetchAPI<VoiceCheck[]>("/voice/pending"),
 
   voiceStats: () => fetchAPI<VoiceStats>("/voice/stats"),
 
-  // ── Voice: the customer's own ────────────────────────
-  browserVoiceAudio: async (confirmationId: string, signal: AbortSignal) => {
-    const response = await request(
-      `/api/customer/payments/${encodeURIComponent(confirmationId)}/audio`, { signal },
+  // ── Customer app ─────────────────────────────────────
+  summary: () => fetchJson<AccountSummary>("/api/customer/summary"),
+
+  recentPayees: () => fetchJson<Payee[]>("/api/customer/payees"),
+
+  findPayee: (to: string) => postJson<Payee>("/api/customer/payees/lookup", { to }),
+
+  transactions: (filters: Record<string, string>, page: number) => {
+    const used = Object.entries(filters).filter(([, value]) => value);
+    return fetchJson<{ items: Payment[]; total: number; limit: number }>(
+      `/api/customer/transactions?${new URLSearchParams([...used, ["page", String(page)]])}`,
     );
+  },
+
+  transaction: (id: string) => fetchJson<Payment>(`/api/customer/transactions/${encodeURIComponent(id)}`),
+
+  pay: (details: { to: string; amount_paise: number; remark: string; idempotency_key: string }) =>
+    postJson<Payment>("/api/customer/payments", details),
+
+  cancelPayment: (id: string) => postJson<Payment>(`/api/customer/payments/${encodeURIComponent(id)}/cancel`),
+
+  paymentAudio: async (id: string, signal: AbortSignal) => {
+    const response = await request(`/api/customer/payments/${encodeURIComponent(id)}/audio`, { signal });
     if (!response.ok) throw new Error("Couldn't load the spoken instructions.");
     return response.blob();
   },
 
-  voiceChallenge: (confirmationId: string, signal: AbortSignal) =>
+  voiceChallenge: (id: string, signal: AbortSignal) =>
     fetchJson<{ phrase: string; expires_in: number }>(
-      `/api/customer/payments/${encodeURIComponent(confirmationId)}/challenge`, { method: "POST", signal },
+      `/api/customer/payments/${encodeURIComponent(id)}/challenge`, { method: "POST", signal },
     ),
 
-  voiceVerify: (confirmationId: string, recording: Blob) => {
+  voiceVerify: (id: string, recording: Blob) => {
     const body = new FormData();
     body.append("audio", recording, "response.wav");
-    return fetchJson<VoiceVerifyResult>(
-      `/api/customer/payments/${encodeURIComponent(confirmationId)}/verify`, { method: "POST", body },
-    );
+    return fetchJson<VoiceVerifyResult>(`/api/customer/payments/${encodeURIComponent(id)}/verify`, { method: "POST", body });
   },
 
   voiceEnroll: (recording: Blob) => {
