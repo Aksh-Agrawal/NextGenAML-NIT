@@ -1,14 +1,43 @@
 """Sign-in, sign-out and password change, for customers and bank staff."""
 
+import re
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import delete, select
 
 from api import db, security
 from api.config import settings
-from api.models import LoginSession, User
+from api.models import Account, LoginSession, User
+from simulator.seed_accounts import normalize_mobile
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
+
+NEW_CUSTOMER_RISK = 0.1
+
+
+class SignUpRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(max_length=60)
+    mobile: str = Field(max_length=20)
+    password: str = Field(min_length=security.MIN_PASSWORD_LENGTH, max_length=256)
+
+    @field_validator("name")
+    @classmethod
+    def check_name(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 2 or not value.isprintable():
+            raise ValueError("Enter your full name.")
+        return value
+
+    @field_validator("mobile")
+    @classmethod
+    def check_mobile(cls, value: str) -> str:
+        value = normalize_mobile(value)
+        if not re.fullmatch(r"[6-9][0-9]{9}", value):
+            raise ValueError("Enter a 10-digit Indian mobile number.")
+        return value
 
 
 class SignInRequest(BaseModel):
@@ -30,11 +59,31 @@ def _profile(user: User) -> dict:
     }
 
 
+def _address(request: Request) -> str:
+    # shortcut: behind a proxy this is the proxy's address, so set uvicorn --forwarded-allow-ips when deploying.
+    return request.client.host if request.client else ""
+
+
+@router.post("/signup", status_code=201)
+def sign_up(req: SignUpRequest, request: Request):
+    """Create a customer, who must still complete voice KYC. The server picks the customer ID."""
+    security.take_attempt({f"signup:{_address(request)}": 5})
+    password_hash = security.hash_password(req.password)
+    with db.write() as session:
+        if session.scalar(select(Account.account_id).where(Account.mobile == req.mobile)):
+            raise HTTPException(status_code=409, detail="An account already uses this mobile number. Sign in instead.")
+        login_id = security.new_customer_id(session)
+        session.add(Account(account_id=login_id, name=req.name, mobile=req.mobile, base_risk=NEW_CUSTOMER_RISK))
+        session.flush()
+        session.add(User(role="customer", login_id=login_id, password_hash=password_hash, account_id=login_id))
+        security.audit(session, login_id, "signed_up")
+    return {"login_id": login_id}
+
+
 @router.post("/sign-in")
 def sign_in(req: SignInRequest, request: Request, response: Response):
     login_id = req.login_id.strip()
-    # shortcut: behind a proxy this is the proxy's address, so set uvicorn --forwarded-allow-ips when deploying.
-    address = request.client.host if request.client else ""
+    address = _address(request)
     attempt = security.take_attempt({f"id:{login_id.lower()}:{address}": 5, f"address:{address}": 20})
     with db.read() as session:
         user = session.scalar(select(User).where(User.login_id == login_id))

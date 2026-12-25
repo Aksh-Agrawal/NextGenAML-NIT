@@ -4,7 +4,6 @@ export const NAV_LINKS = [
   { label: "Solution", href: "#typologies" },
   { label: "Technology", href: "#tech-stack" },
   { label: "Architecture", href: "#architecture" },
-  { label: "Demo", href: "/dashboard" },
 ];
 
 export const HERO_STATS = [

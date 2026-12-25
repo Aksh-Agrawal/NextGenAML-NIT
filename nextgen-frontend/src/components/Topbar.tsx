@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Activity, Bell, Sliders, X } from "lucide-react";
+import { Activity, Bell, LogOut, Sliders, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { signOut } from "@/components/SessionGuard";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 export function Topbar() {
@@ -22,15 +23,14 @@ export function Topbar() {
     staleTime: 0,
   });
 
-  const { data: health } = useQuery({
-    queryKey: ["health"],
-    queryFn: api.health,
+  const { isSuccess: online } = useQuery({
+    queryKey: ["bankStatus"],
+    queryFn: api.bankStatus,
     refetchInterval: 30_000,
   });
 
   const criticalCount = alerts.filter((alert) => alert.risk_score >= 75).length;
   const thresholdLabel = `${(threshold * 100).toFixed(0)}%`;
-  const online = health?.status === "ok";
 
   useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
@@ -173,7 +173,17 @@ export function Topbar() {
         )}
       </div>
 
-      <span className="workspace-avatar">UB</span>
+      <div className="workspace-tool">
+        <button
+          type="button"
+          className="btn-icon workspace-tool-button"
+          aria-label="Sign out"
+          title="Sign out"
+          onClick={() => void signOut("/bank-signin")}
+        >
+          <LogOut size={16} aria-hidden="true" />
+        </button>
+      </div>
     </div>
   );
 }

@@ -1,0 +1,133 @@
+/* Customer app, sign-in and signup. Colours come from Indian banknotes: ₹100 lavender, violet ink, marigold. */
+.customer {
+  --ink: #2e2352;
+  --ink-soft: #635a80;
+  --note: #cfc4ea;
+  --note-line: #8d7bc0;
+  --paper: #f7f5fb;
+  --line: #ddd6ec;
+  --marigold: #f5b82e;
+  --field: #ffffff;
+  --accent: var(--ink);
+  --accent-label: #ffffff;
+  --danger: #a3203c;
+  --success: #17663f;
+  min-height: 100dvh;
+  background: var(--paper);
+  color: var(--ink);
+  color-scheme: light;
+  font-size: 16px;
+}
+
+.customer :is(h1, h2) { color: inherit; }
+.customer h1 { font-size: 28px; line-height: 1.2; letter-spacing: -.02em; text-wrap: balance; }
+.customer h2 { font-size: 18px; line-height: 1.3; }
+.customer a { color: var(--ink); text-underline-offset: 3px; }
+.customer p a { text-decoration: underline; font-weight: 600; }
+.customer :focus-visible, .bank-signin :focus-visible { outline: 3px solid var(--marigold, var(--accent-blue)); outline-offset: 2px; }
+.customer .customer-brand { font-size: 18px; font-weight: 700; letter-spacing: -.01em; text-decoration: none; }
+
+.guilloche { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--note-line); stroke-width: .8; opacity: .6; }
+.guilloche path { vector-effect: non-scaling-stroke; }
+
+/* Forms, shared with the bank sign-in */
+.account-form { display: grid; gap: 18px; }
+.account-form label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
+.account-form small { font-size: 13px; font-weight: 400; color: var(--ink-soft); }
+.account-form input:not([hidden]) {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--note-line);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+}
+.account-form button, .customer .customer-button {
+  display: grid;
+  place-items: center;
+  min-height: 48px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-label);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.account-form button:disabled { opacity: .6; cursor: progress; }
+.form-error { color: var(--danger); font-size: 14px; }
+.form-ok { color: var(--success); font-size: 14px; }
+
+.bank-signin {
+  --ink: var(--text-primary);
+  --ink-soft: var(--text-muted);
+  --note-line: var(--text-muted);
+  --field: var(--bg-base);
+  --accent: var(--text-primary);
+  --accent-label: var(--bg-surface);
+  --danger: var(--accent-red);
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 20px;
+  background: var(--bg-base);
+}
+.bank-signin .card { display: grid; gap: 14px; width: min(100%, 400px); padding: 32px; }
+.bank-signin a { color: var(--text-secondary); font-weight: 600; text-decoration: none; }
+.bank-signin h1 { font-size: 24px; }
+.bank-signin p { color: var(--text-secondary); font-size: 14px; }
+.bank-signin .form-error { color: var(--danger); }
+
+/* Sign-in and signup frame */
+.account-page { display: flex; flex-direction: column; }
+.account-banner { position: relative; flex: 0 0 132px; overflow: hidden; background: var(--note); }
+.account-banner .customer-brand { position: relative; display: inline-block; padding: 20px; }
+.account-page main { display: grid; align-content: start; gap: 20px; width: min(100%, 440px); margin: 0 auto; padding: 28px 20px 40px; }
+.account-page main > p { color: var(--ink-soft); }
+
+/* Signed-in pages */
+.customer-header { display: flex; align-items: center; justify-content: space-between; width: min(100%, 640px); margin: 0 auto; padding: 18px 20px; }
+.customer-nav {
+  position: fixed;
+  z-index: 10;
+  inset: auto 0 0;
+  display: flex;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--line);
+  background: var(--field);
+}
+.customer .customer-nav a { display: grid; flex: 1; justify-items: center; gap: 3px; padding: 10px; color: var(--ink-soft); font-size: 13px; font-weight: 600; text-decoration: none; }
+.customer .customer-nav a[aria-current] { color: var(--ink); box-shadow: inset 0 3px var(--ink); }
+.customer-main { display: grid; gap: 20px; width: min(100%, 640px); margin: 0 auto; padding: 8px 20px 110px; }
+
+.note-card { position: relative; display: grid; justify-items: start; gap: 4px; overflow: hidden; padding: 24px; border-radius: 6px; background: var(--note); }
+.note-card > :not(.guilloche) { position: relative; }
+.note-card p { font-size: 14px; }
+.note-card strong { font-size: clamp(30px, 9vw, 40px); font-variant-numeric: tabular-nums; letter-spacing: .02em; line-height: 1.15; }
+.note-card button { min-height: 44px; margin-top: 16px; padding: 0 18px; border: 1px solid var(--ink); border-radius: 10px; background: var(--paper); color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.kyc-tag { margin-top: 40px; padding: 5px 10px; border-radius: 4px; background: var(--marigold); font-size: 14px; font-weight: 600; }
+.kyc-tag--done { background: var(--success); color: #fff; }
+
+.customer-panel { display: grid; gap: 12px; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--field); }
+.customer-panel p:not([class]) { max-width: 60ch; color: var(--ink-soft); }
+.profile-list div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 20px; }
+.profile-list dt { color: var(--ink-soft); }
+.profile-list dd { font-weight: 600; overflow-wrap: anywhere; }
+.quiet-button { min-height: 48px; border: 1px solid var(--note-line); border-radius: 10px; background: transparent; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+
+.session-wait { display: grid; place-content: center; justify-items: center; gap: 14px; min-height: 100dvh; padding: 20px; text-align: center; }
+
+@media (min-width: 720px) {
+  .customer-nav { position: static; border: 0; background: none; gap: 4px; }
+  .customer .customer-nav a { display: flex; align-items: center; gap: 8px; padding: 10px 14px; font-size: 15px; }
+  .customer .customer-nav a[aria-current] { border-radius: 10px; background: var(--note); box-shadow: none; }
+  .account-page { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+  .account-page main { align-content: center; }
+}

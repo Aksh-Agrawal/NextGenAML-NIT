@@ -66,6 +66,16 @@ def test_sign_out_ends_the_session_on_the_server(rahul):
     assert rahul.get("/api/auth/me").status_code == 401
 
 
+def test_customer_id_can_be_typed_in_lowercase(rahul, browser):
+    assert sign_in(browser(), "ng-rahul").status_code == 200
+
+
+def test_answers_are_never_stored_by_the_browser(rahul, browser):
+    # Otherwise the Back button shows private data after sign-out.
+    for client in (rahul, browser()):
+        assert client.get("/api/auth/me").headers["cache-control"] == "no-store"
+
+
 def test_expired_session_is_refused(rahul):
     with db.write() as session:
         session.scalars(select(LoginSession)).one().expires_at = int(time.time()) - 1
@@ -109,3 +119,43 @@ def test_audit_records_sign_ins_without_secrets(rahul, browser):
                    session.scalars(select(User.password_hash)).first()]
     assert entries == [("NG-RAHUL", "sign_in_failed"), ("unknown", "sign_in_failed"), ("NG-RAHUL", "sign_in")]
     assert not [s for s in secrets if s in text]
+
+
+def sign_up(client, **changes):
+    return client.post("/api/auth/signup", json={
+        "name": "Meera Shah", "mobile": "+91 98200 11223", "password": "a long password", **changes})
+
+
+def test_signup_creates_a_customer_who_still_needs_kyc(browser):
+    client = browser()
+    reply = sign_up(client)
+    assert reply.status_code == 201
+    login_id = reply.json()["login_id"]
+    assert security.COOKIE not in client.cookies
+    profile = sign_in(client, login_id, "a long password").json()
+    assert profile == {"role": "customer", "login_id": login_id, "name": "Meera Shah", "kyc_status": "pending"}
+    with db.read() as session:
+        account = session.scalar(select(User).where(User.login_id == login_id)).account
+        assert (account.mobile, account.balance_paise, account.upi_id) == ("9820011223", 0, None)
+    assert client.post("/api/customer/payments", json={"to": "priya@demo", "amount_paise": 100}).status_code == 403
+
+
+@pytest.mark.parametrize("changes", [
+    {"name": " "}, {"name": "A\nB"}, {"name": "x" * 61}, {"mobile": "12345"}, {"mobile": "1234567890"},
+    {"password": "short"}, {"role": "bank_admin"},
+])
+def test_signup_refuses_bad_details(browser, changes):
+    assert sign_up(browser(), **changes).status_code == 422
+    with db.read() as session:
+        assert session.scalars(select(User)).all() == []
+
+
+def test_one_account_per_mobile_number(browser):
+    assert sign_up(browser()).status_code == 201
+    assert sign_up(browser(), mobile="09820011223").status_code == 409
+
+
+def test_signups_are_limited(browser):
+    client = browser()
+    codes = [sign_up(client, mobile=f"982001122{n}").status_code for n in range(6)]
+    assert codes == [201] * 5 + [429]

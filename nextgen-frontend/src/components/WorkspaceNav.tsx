@@ -17,14 +17,14 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
 const NAV_ITEMS = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/fund-flow", label: "Fund Flow", icon: GitFork },
-  { href: "/alerts", label: "Alerts", icon: Bell },
-  { href: "/patterns", label: "Patterns", icon: Search },
-  { href: "/behavioral", label: "Behavioral", icon: Fingerprint },
-  { href: "/sar-report", label: "SAR Report", icon: FileText },
-  { href: "/monitor", label: "Monitor", icon: Activity },
-  { href: "/simulator", label: "UPI Simulator", icon: Smartphone },
+  { href: "/bank", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/bank/fund-flow", label: "Fund Flow", icon: GitFork },
+  { href: "/bank/alerts", label: "Alerts", icon: Bell },
+  { href: "/bank/patterns", label: "Patterns", icon: Search },
+  { href: "/bank/behavioral", label: "Behavioral", icon: Fingerprint },
+  { href: "/bank/reports", label: "Reports", icon: FileText },
+  { href: "/bank/monitor", label: "Monitor", icon: Activity },
+  { href: "/bank/simulator", label: "Simulator", icon: Smartphone },
 ];
 
 export function WorkspaceNav() {
@@ -32,8 +32,8 @@ export function WorkspaceNav() {
   const routeList = useRef<HTMLElement>(null);
   const activeRoute = useRef<HTMLAnchorElement>(null);
   const { data: health } = useQuery({
-    queryKey: ["health"],
-    queryFn: api.health,
+    queryKey: ["bankStatus"],
+    queryFn: api.bankStatus,
     refetchInterval: 30_000,
   });
   const modelLoaded = health?.model_loaded ?? false;
@@ -54,14 +54,14 @@ export function WorkspaceNav() {
 
   return (
     <div className="workspace-navigation">
-      <Link href="/" className="workspace-brand" aria-label="NextGenAML home">
+      <Link href="/bank" className="workspace-brand" aria-label="Bank console overview">
         <NeuralShieldIcon />
         <span className="workspace-brand-label">NextGen<strong>AML</strong></span>
       </Link>
 
-      <nav ref={routeList} className="workspace-routes" aria-label="Application navigation">
+      <nav ref={routeList} className="workspace-routes" aria-label="Bank console">
         {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
-          const active = pathname === href || pathname?.startsWith(href + "/");
+          const active = pathname === href;
 
           return (
             <Link

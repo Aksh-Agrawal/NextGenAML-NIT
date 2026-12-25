@@ -1936,7 +1936,7 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
                   style={{ fontSize: 12, padding: "8px 10px" }}
                   onClick={() =>
                     router.push(
-                      `/sar-report?accountId=${encodeURIComponent(selectedNode)}`,
+                      `/bank/reports?accountId=${encodeURIComponent(selectedNode)}`,
                     )
                   }
                 >
@@ -1948,7 +1948,7 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
                   style={{ fontSize: 12, padding: "8px 10px" }}
                   onClick={() =>
                     router.push(
-                       `/fund-flow?account=${encodeURIComponent(selectedNode)}`,
+                       `/bank/fund-flow?account=${encodeURIComponent(selectedNode)}`,
                     )
                   }
                 >

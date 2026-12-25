@@ -3,8 +3,22 @@
  * All data fetching functions connecting to the FastAPI backend.
  */
 
-export const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL ?? "https://nextaml-iim-api.onrender.com";
+/** In production the API serves these pages itself, so the session cookie stays on one address. */
+export const API_BASE = process.env.NODE_ENV === "development"
+  ? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8089"
+  : "";
+
+/** Every call sends the session cookie. When the session has ended, private pages go to sign-in. */
+async function request(path: string, options?: RequestInit): Promise<Response> {
+  const response = await fetch(`${API_BASE}${path}`, { ...options, credentials: "include" });
+  if (response.status === 401) leaveIfPrivate();
+  return response;
+}
+
+function leaveIfPrivate() {
+  const side = /^\/(app|bank)(\/|$)/.exec(window.location.pathname)?.[1];
+  if (side) window.location.replace(side === "bank" ? "/bank-signin" : "/signin");
+}
 
 // ── Types ──────────────────────────────────────────────
 
@@ -160,9 +174,14 @@ export interface ModelInfo {
   f1_score: number;
 }
 
-export interface HealthResponse {
-  status: string;
-  version: string;
+export interface Profile {
+  role: "customer" | "bank_admin";
+  login_id: string;
+  name: string;
+  kyc_status: "pending" | "active" | null;
+}
+
+export interface BankStatus {
   graph_loaded: boolean;
   model_loaded: boolean;
   total_accounts: number;
@@ -291,21 +310,16 @@ export interface VoiceConfirmation {
   };
   tx_risk: SimulatorTxnRisk;
   customer_name: string;
-  customer_phone: string;
   status: string;
-  transport?: "browser";
   voice_score?: number | null;
   voice_mismatches?: number;
   flagged?: boolean;
-  attempts: number;
-  call_sid?: string | null;
   prompt: string;
   transcript: Array<{ speaker: string; text: string; timestamp: string }>;
   notes: string;
   outcome?: string | null;
   created_at: string;
   updated_at: string;
-  next_retry_at?: string | null;
 }
 
 export interface VoiceStats {
@@ -313,7 +327,6 @@ export interface VoiceStats {
   pending: number;
   confirmed: number;
   denied: number;
-  no_answer: number;
 }
 
 export interface VoiceVerifyResult {
@@ -323,11 +336,6 @@ export interface VoiceVerifyResult {
   score: number | null;
   threshold: number;
   envelope: LiveEnvelope | null;
-}
-
-export interface VoiceEnrollments {
-  problem: string | null;
-  accounts: Array<{ account_id: string; enrolled_at: string }>;
 }
 
 export interface SimulatorPresetInfo {
@@ -346,7 +354,7 @@ export interface SimulatorHistoryResponse {
 
 async function fetchAPI<T>(path: string, options?: RequestInit): Promise<T> {
   const hasFormDataBody = options?.body instanceof FormData;
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await request(`/api/bank${path}`, {
     ...options,
     headers: {
       ...(hasFormDataBody ? {} : { "Content-Type": "application/json" }),
@@ -360,25 +368,35 @@ async function fetchAPI<T>(path: string, options?: RequestInit): Promise<T> {
   return response.json();
 }
 
-async function fetchVoice<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE}/voice${path}`, options).catch((error: unknown) => {
+/** Calls whose error message is shown to the person using the page. */
+async function fetchJson<T>(path: string, options?: RequestInit): Promise<T> {
+  const response = await request(path, options).catch((error: unknown) => {
     if (options?.signal?.aborted) throw error;
-    throw new Error("Couldn't reach the voice server. Check that the API is running.");
+    throw new Error("Couldn't reach the server. Check your connection, then try again.");
   });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
-    throw new Error(typeof error?.detail === "string" ? error.detail : "The voice request failed. Try again.");
+    const detail = Array.isArray(error?.detail) ? error.detail[0]?.msg?.replace(/^Value error, /, "") : error?.detail;
+    throw new Error(typeof detail === "string" ? detail : "Something went wrong. Try again.");
   }
   return response.json();
 }
 
+function postJson<T>(path: string, body?: object): Promise<T> {
+  return fetchJson<T>(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  });
+}
+
 async function fetchBehavioral<T>(path: string, responseField?: string, options?: RequestInit): Promise<T> {
-  const missingApi = `The backend at ${API_BASE} is missing the Behavioral API. Restart it from the current NextGenAML checkout, then retry.`;
+  const missingApi = `The backend is missing the Behavioral API. Restart it from the current NextGenAML checkout, then retry.`;
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}/behavioral${path}`, options);
+    response = await request(`/api/bank/behavioral${path}`, options);
   } catch {
-    throw new Error(`Could not reach the NextGenAML API at ${API_BASE}. Check that the backend is running, then retry.`);
+    throw new Error(`Could not reach the NextGenAML API. Check that the backend is running, then retry.`);
   }
   if ((response.ok && response.headers.get("content-type")?.includes("text/html"))
     || response.status === 405
@@ -474,7 +492,16 @@ export interface UploadProgress {
 // ── API Functions ──────────────────────────────────────
 
 export const api = {
-  health: () => fetchAPI<HealthResponse>("/health"),
+  // ── Accounts and sessions ────────────────────────────
+  me: () => fetchJson<Profile>("/api/auth/me"),
+  signIn: (login_id: string, password: string) => postJson<Profile>("/api/auth/sign-in", { login_id, password }),
+  signOut: () => postJson("/api/auth/sign-out"),
+  signUp: (details: { name: string; mobile: string; password: string }) =>
+    postJson<{ login_id: string }>("/api/auth/signup", details),
+  changePassword: (current: string, next: string) => postJson("/api/auth/password", { current, new: next }),
+
+  // ── Bank console ─────────────────────────────────────
+  bankStatus: () => fetchAPI<BankStatus>("/status"),
 
   uploadStatus: () => fetchAPI<UploadStatusResponse>("/upload/status"),
 
@@ -510,7 +537,8 @@ export const api = {
 
     return new Promise<UploadCsvResponse>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      xhr.open("POST", `${API_BASE}/upload/csv`);
+      xhr.open("POST", `${API_BASE}/api/bank/upload/csv`);
+      xhr.withCredentials = true;
 
       xhr.upload.onprogress = (event) => {
         if (!event.lengthComputable) {
@@ -536,6 +564,7 @@ export const api = {
       };
 
       xhr.onload = () => {
+        if (xhr.status === 401) leaveIfPrivate();
         if (xhr.status >= 200 && xhr.status < 300) {
           onProgress?.({
             percent: 100,
@@ -641,26 +670,6 @@ export const api = {
   // ── Simulator ────────────────────────────────────────
   simulatorAccounts: () => fetchAPI<SimulatorAccount[]>("/simulator/accounts"),
 
-  simulatorPay: (payload: {
-    sender?: string;
-    receiver?: string;
-    amount: number;
-    mobile?: string;
-    to_mobile?: string;
-    upi_id?: string;
-    to_upi_id?: string;
-    remark?: string;
-    currency?: string;
-    device_id?: string;
-    ip?: string;
-    location?: string;
-    channel?: string;
-  }) =>
-    fetchAPI<LiveEnvelope>("/simulator/pay", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-
   simulatorSimulate: (payload: { preset?: string; amount?: number }) =>
     fetchAPI<LiveEnvelope>("/simulator/simulate", {
       method: "POST",
@@ -702,61 +711,37 @@ export const api = {
       "/simulator/presets",
     ),
 
-  // ── Voice authentication ────────────────────────────
+  // ── Voice: read-only for the bank ────────────────────
   voicePending: () => fetchAPI<VoiceConfirmation[]>("/voice/pending"),
 
-  browserVoicePending: () => fetchAPI<VoiceConfirmation[]>("/voice/pending?browser_only=true"),
+  voiceStats: () => fetchAPI<VoiceStats>("/voice/stats"),
 
+  // ── Voice: the customer's own ────────────────────────
   browserVoiceAudio: async (confirmationId: string, signal: AbortSignal) => {
-    const response = await fetch(
-      `${API_BASE}/voice/pending/${encodeURIComponent(confirmationId)}/audio`,
-      { signal },
+    const response = await request(
+      `/api/customer/payments/${encodeURIComponent(confirmationId)}/audio`, { signal },
     );
-    if (!response.ok) {
-      const error = await response.json().catch(() => null);
-      throw new Error(error?.detail || "Couldn't load the Sarvam warning audio.");
-    }
+    if (!response.ok) throw new Error("Couldn't load the spoken instructions.");
     return response.blob();
   },
 
   voiceChallenge: (confirmationId: string, signal: AbortSignal) =>
-    fetchVoice<{ phrase: string; expires_in: number }>(
-      `/pending/${encodeURIComponent(confirmationId)}/challenge`, { method: "POST", signal },
+    fetchJson<{ phrase: string; expires_in: number }>(
+      `/api/customer/payments/${encodeURIComponent(confirmationId)}/challenge`, { method: "POST", signal },
     ),
 
   voiceVerify: (confirmationId: string, recording: Blob) => {
     const body = new FormData();
     body.append("audio", recording, "response.wav");
-    return fetchVoice<VoiceVerifyResult>(
-      `/pending/${encodeURIComponent(confirmationId)}/verify`, { method: "POST", body },
+    return fetchJson<VoiceVerifyResult>(
+      `/api/customer/payments/${encodeURIComponent(confirmationId)}/verify`, { method: "POST", body },
     );
   },
 
-  voiceEnrollments: () => fetchVoice<VoiceEnrollments>("/enrollments"),
-
-  voiceEnroll: (accountId: string, recording: Blob, operatorToken: string) => {
+  voiceEnroll: (recording: Blob) => {
     const body = new FormData();
     body.append("audio", recording, "enrollment.wav");
     body.append("consent", "true");
-    return fetchVoice<{ account_id: string; speech_seconds: number }>(
-      `/enrollments/${encodeURIComponent(accountId)}`,
-      { method: "POST", body, headers: { "X-Operator-Token": operatorToken } },
-    );
+    return fetchJson<{ kyc_status: string; speech_seconds: number }>("/api/customer/kyc/voice", { method: "POST", body });
   },
-
-  voiceStats: () => fetchAPI<VoiceStats>("/voice/stats"),
-
-  voiceConfirmation: (confirmationId: string) =>
-    fetchAPI<VoiceConfirmation>(`/voice/pending/${encodeURIComponent(confirmationId)}`),
-
-  voiceConfirm: (confirmationId: string, confirmed: boolean, transcript = "", notes = "") =>
-    fetchAPI<LiveEnvelope>(`/voice/confirm/${encodeURIComponent(confirmationId)}`, {
-      method: "POST",
-      body: JSON.stringify({ confirmed, transcript, notes }),
-    }),
-
-  voiceRetryCall: (confirmationId: string) =>
-    fetchAPI<VoiceConfirmation>(`/voice/call/initiate/${encodeURIComponent(confirmationId)}`, {
-      method: "POST",
-    }),
 };

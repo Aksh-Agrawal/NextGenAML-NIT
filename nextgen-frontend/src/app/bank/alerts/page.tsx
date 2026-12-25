@@ -468,7 +468,7 @@ export default function AlertsPage() {
                       <td>
                         <div className="flex items-center gap-2">
                           <Link
-                            href={`/fund-flow?account=${encodeURIComponent(alert.account_id)}`}
+                            href={`/bank/fund-flow?account=${encodeURIComponent(alert.account_id)}`}
                             className="btn-ghost"
                             style={{ padding: "4px 8px", fontSize: 11, gap: 4 }}
                           >
@@ -476,7 +476,7 @@ export default function AlertsPage() {
                             Investigate
                           </Link>
                           <Link
-                            href={`/sar-report?accountId=${encodeURIComponent(alert.account_id)}`}
+                            href={`/bank/reports?accountId=${encodeURIComponent(alert.account_id)}`}
                             className="btn-ghost"
                             style={{ padding: "4px 8px", fontSize: 11, gap: 4 }}
                           >

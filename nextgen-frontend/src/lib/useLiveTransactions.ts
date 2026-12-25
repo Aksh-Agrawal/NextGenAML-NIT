@@ -15,7 +15,7 @@ import {
  * simulator page works against any backend (localhost or the hosted API).
  */
 export function wsUrl(): string {
-  return API_BASE.replace(/^http/, "ws") + "/ws/live";
+  return (API_BASE || window.location.origin).replace(/^http/, "ws") + "/ws/live";
 }
 
 const MAX_TXNS = 200;

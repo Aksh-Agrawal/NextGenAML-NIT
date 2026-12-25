@@ -36,3 +36,18 @@ def test_pages_are_served(pages):
     assert client.get("/bank").text == "bank page"
     assert client.get("/bank?account=1").text == "bank page"
     assert client.get("/").text == "home page"
+
+
+@pytest.mark.parametrize("old, new", [
+    ("/dashboard", "/bank"), ("/alerts", "/bank/alerts"), ("/fund-flow?account=A%201", "/bank/fund-flow?account=A%201"),
+    ("/sar-report?accountId=X", "/bank/reports?accountId=X"), ("/simulator/", "/bank/simulator"),
+])
+def test_old_pages_redirect_to_the_bank_console(pages, old, new):
+    client, _ = pages
+    reply = client.get(old, follow_redirects=False)
+    assert (reply.status_code, reply.headers["location"]) == (307, new)
+
+
+def test_trailing_slash_finds_the_same_page(pages):
+    client, _ = pages
+    assert client.get("/bank/").text == "bank page"

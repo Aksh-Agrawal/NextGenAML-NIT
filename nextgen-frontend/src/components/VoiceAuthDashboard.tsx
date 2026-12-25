@@ -1,21 +1,12 @@
 "use client";
 
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import {
-  Ban,
-  Check,
-  PhoneCall,
-  RefreshCw,
-  ShieldCheck,
-  TimerReset,
-} from "lucide-react";
-import { api, type VoiceConfirmation } from "@/lib/api";
+import { PhoneCall, RefreshCw, ShieldCheck } from "lucide-react";
+import { api } from "@/lib/api";
 import { formatAmount, formatTimestamp } from "@/lib/utils";
 import { LoadingState, StatPill } from "@/components/ui";
 
 export function VoiceAuthDashboard() {
-  const [busyId, setBusyId] = useState<string | null>(null);
   const {
     data: pending = [],
     isLoading,
@@ -30,32 +21,6 @@ export function VoiceAuthDashboard() {
     queryFn: api.voiceStats,
     refetchInterval: 5_000,
   });
-
-  const resolve = async (item: VoiceConfirmation, confirmed: boolean) => {
-    setBusyId(item.confirmation_id);
-    try {
-      await api.voiceConfirm(
-        item.confirmation_id,
-        confirmed,
-        confirmed
-          ? "Analyst override: customer confirmed transaction."
-          : "Analyst override: customer denied or could not verify transaction.",
-      );
-      await refetch();
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const retry = async (item: VoiceConfirmation) => {
-    setBusyId(item.confirmation_id);
-    try {
-      await api.voiceRetryCall(item.confirmation_id);
-      await refetch();
-    } finally {
-      setBusyId(null);
-    }
-  };
 
   const active = pending.filter((item) => !item.outcome);
 
@@ -86,7 +51,6 @@ export function VoiceAuthDashboard() {
           <StatPill label="Pending" value={stats?.pending ?? 0} color="var(--accent-amber)" />
           <StatPill label="Confirmed" value={stats?.confirmed ?? 0} color="var(--accent-green)" />
           <StatPill label="Denied" value={stats?.denied ?? 0} color="var(--accent-red)" />
-          <StatPill label="No Answer" value={stats?.no_answer ?? 0} color="var(--accent-purple)" />
         </div>
 
         {isLoading ? (
@@ -116,7 +80,7 @@ export function VoiceAuthDashboard() {
                   <th>Risk</th>
                   <th>Status</th>
                   <th>Notes</th>
-                  <th>Actions</th>
+                  <th>Mismatches</th>
                 </tr>
               </thead>
               <tbody>
@@ -128,15 +92,6 @@ export function VoiceAuthDashboard() {
                     <td>
                       <div style={{ fontSize: 12, fontWeight: 700 }}>
                         {item.customer_name}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: 10,
-                          color: "var(--text-muted)",
-                          fontFamily: "JetBrains Mono, monospace",
-                        }}
-                      >
-                        {item.customer_phone}
                       </div>
                     </td>
                     <td>
@@ -179,41 +134,7 @@ export function VoiceAuthDashboard() {
                     >
                       {item.notes}
                     </td>
-                    <td>
-                      <div className="flex items-center gap-2">
-                        {item.transport !== "browser" && <button
-                          className="btn-icon"
-                          title="Retry call"
-                          disabled={busyId === item.confirmation_id}
-                          onClick={() => retry(item)}
-                        >
-                          <TimerReset size={12} />
-                        </button>}
-                        <button
-                          className="btn-icon"
-                          title="Withdraw transaction"
-                          disabled={busyId === item.confirmation_id}
-                          onClick={() => resolve(item, false)}
-                          style={{ color: "var(--accent-red)" }}
-                        >
-                          <Ban size={12} />
-                        </button>
-                        {item.transport !== "browser" && <button
-                          className="btn-icon"
-                          title="Approve transaction"
-                          disabled={busyId === item.confirmation_id}
-                          onClick={() => resolve(item, true)}
-                          style={{ color: "var(--accent-green)" }}
-                        >
-                          <Check size={12} />
-                        </button>}
-                        {item.transport === "browser" && (
-                          <a href="/simulator" className="text-xs" style={{ color: "var(--accent-blue)" }}>
-                            Open browser call
-                          </a>
-                        )}
-                      </div>
-                    </td>
+                    <td>{item.voice_mismatches ?? 0} of 3</td>
                   </tr>
                 ))}
               </tbody>

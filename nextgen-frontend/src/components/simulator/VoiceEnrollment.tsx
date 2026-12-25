@@ -1,20 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fingerprint, Mic, Square } from "lucide-react";
-import { api, type SimulatorAccount } from "@/lib/api";
+import { api } from "@/lib/api";
 import { toWav } from "./wavRecording";
 
 const RECORD_SECONDS = 120;
 const MIN_SECONDS = 60;
-const enrollmentsKey = ["voiceEnrollments"];
 
-export function VoiceEnrollment({ account }: { account: SimulatorAccount }) {
-  const queryClient = useQueryClient();
-  const { data, error } = useQuery({ queryKey: enrollmentsKey, queryFn: api.voiceEnrollments });
+export function VoiceEnrollment({ name, onEnrolled }: { name: string; onEnrolled: () => void }) {
   const [consent, setConsent] = useState(false);
-  const [token, setToken] = useState("");
   const [stage, setStage] = useState<"idle" | "recording" | "saving">("idle");
   const [elapsed, setElapsed] = useState(0);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -41,15 +36,12 @@ export function VoiceEnrollment({ account }: { account: SimulatorAccount }) {
     return () => window.clearInterval(timer);
   }, [stage]);
 
-  const enrolled = data?.accounts.find((item) => item.account_id === account.account_id);
-  const problem = error instanceof Error ? error.message : data?.problem;
-
   const save = async (recording: Blob) => {
     setStage("saving");
     try {
-      const saved = await api.voiceEnroll(account.account_id, await toWav(recording), token);
-      await queryClient.invalidateQueries({ queryKey: enrollmentsKey });
+      const saved = await api.voiceEnroll(await toWav(recording));
       setMessage({ ok: true, text: `Voice enrolled from ${Math.round(saved.speech_seconds)} seconds of speech.` });
+      onEnrolled();
     } catch (failure) {
       setMessage({ ok: false, text: failure instanceof Error ? failure.message : "Couldn't enrol this voice." });
     } finally {
@@ -96,12 +88,8 @@ export function VoiceEnrollment({ account }: { account: SimulatorAccount }) {
     <section className="card space-y-3 p-4 text-xs" aria-label="Voice enrolment">
       <div className="flex items-center gap-2">
         <Fingerprint size={14} aria-hidden="true" style={{ color: "var(--accent-green)" }} />
-        <h2 style={{ fontSize: 13, fontWeight: 600 }}>Voice enrolment for {account.name}</h2>
+        <h2 style={{ fontSize: 13, fontWeight: 600 }}>Voice enrolment for {name}</h2>
       </div>
-      <p style={{ color: enrolled ? "var(--accent-green)" : "var(--text-muted)" }}>
-        {enrolled ? `Enrolled on ${new Date(enrolled.enrolled_at).toLocaleDateString()}.` : "No voice enrolled yet."}
-      </p>
-      {problem && <p style={{ color: "var(--accent-red)" }}>{problem}</p>}
 
       {stage === "recording" ? (
         <>
@@ -123,24 +111,15 @@ export function VoiceEnrollment({ account }: { account: SimulatorAccount }) {
         <>
           <label className="flex items-start gap-2 leading-relaxed">
             <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
-            {account.name} agrees to store an encrypted voiceprint for confirming payments.
+            {name} agrees to store an encrypted voiceprint for confirming payments.
           </label>
-          <input
-            type="password"
-            className="input-dark w-full"
-            autoComplete="off"
-            aria-label="Operator token"
-            placeholder="Operator token (API_SECRET_TOKEN)"
-            value={token}
-            onChange={(event) => setToken(event.target.value)}
-          />
           <button
             type="button"
             className="btn-primary text-xs"
-            disabled={!consent || !token || stage === "saving" || Boolean(problem)}
+            disabled={!consent || stage === "saving"}
             onClick={() => void start()}
           >
-            <Mic size={13} /> {stage === "saving" ? "Saving voice…" : enrolled ? "Record again" : "Record 2 minutes"}
+            <Mic size={13} /> {stage === "saving" ? "Saving voice…" : "Record 2 minutes"}
           </button>
         </>
       )}

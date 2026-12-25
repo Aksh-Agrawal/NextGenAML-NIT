@@ -7,10 +7,10 @@ and registers all API routers.
 
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from loguru import logger
 import sys
 
@@ -105,6 +105,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def never_store_answers(request: Request, call_next):
+    """The Back button must not bring private data back after sign-out."""
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 # ── Register routers ─────────────────────────────────
 from api.routers import auth, bank, customer, health, simulator
 
@@ -121,10 +131,21 @@ if (_frontend_dir / "_next").exists():
     app.mount("/_next", StaticFiles(directory=str(_frontend_dir / "_next")), name="next-assets")
 
 
+# Pages that moved into the bank console.
+OLD_PAGES = {
+    "dashboard": "/bank", "sar-report": "/bank/reports",
+    **{name: f"/bank/{name}" for name in ("alerts", "fund-flow", "patterns", "behavioral", "monitor", "simulator")},
+}
+
+
 @app.get("/", include_in_schema=False)
 @app.get("/{path:path}", include_in_schema=False)
-def serve_frontend(path: str = ""):
+def serve_frontend(request: Request, path: str = ""):
     """Serve the Next.js static export (clean URLs + SPA fallback)."""
+    path = path.rstrip("/")
+    if path in OLD_PAGES:
+        query = f"?{request.url.query}" if request.url.query else ""
+        return RedirectResponse(OLD_PAGES[path] + query)
     if path == "api" or path.startswith("api/"):
         raise HTTPException(status_code=404, detail="Not found")
     # Static export generates <route>.html (e.g. /bank/alerts -> bank/alerts.html)

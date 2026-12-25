@@ -453,7 +453,7 @@ export function Hero() {
             }}
           >
             <a
-              href="/dashboard"
+              href="/signup"
               style={{
                 display: "inline-flex",
                 alignItems: "center",
@@ -477,7 +477,7 @@ export function Hero() {
                 e.currentTarget.style.transform = "translateY(0)";
               }}
             >
-              Explore System
+              Open a demo account
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
                 <path
                   d="M3 8h10M9 4l4 4-4 4"

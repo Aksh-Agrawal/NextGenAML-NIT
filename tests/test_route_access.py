@@ -9,7 +9,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from api.main import app as real_app
 
-PUBLIC = {"/", "/{path:path}", "/api/health", "/api/auth/sign-in"}
+PUBLIC = {"/", "/{path:path}", "/api/health", "/api/auth/sign-in", "/api/auth/signup"}
 SHARED = "/api/auth/"
 
 HTTP_ROUTES = [(method, r.path) for r in real_app.routes if isinstance(r, APIRoute) for method in sorted(r.methods)]

@@ -16,7 +16,7 @@ from api.models import AuditLog, LoginSession, RateHit, User
 
 COOKIE = "session"
 MIN_PASSWORD_LENGTH = 10
-PUBLIC_ROUTES = {"/", "/{path:path}", "/api/health", "/api/auth/sign-in"}
+PUBLIC_ROUTES = {"/", "/{path:path}", "/api/health", "/api/auth/sign-in", "/api/auth/signup"}
 ROLE_ROUTES = {"customer": "/api/customer/", "bank_admin": "/api/bank/"}
 SHARED_ROUTES = ("/api/auth/", "/ws/live")
 
