@@ -27,7 +27,7 @@ import {
 } from "@/components/ui";
 import { MiniGraph } from "@/components/MiniGraph";
 import { DashboardAnalytics } from "@/components/DashboardAnalytics";
-import { DashboardBackdrop } from "@/components/DashboardBackdrop";
+import { AmbientBackdrop } from "@/components/AmbientBackdrop";
 import { useEffect, useRef, useState } from "react";
 
 function DashboardMetric({
@@ -185,7 +185,7 @@ export default function DashboardPage() {
 
   return (
     <div className="financial-dashboard">
-      <DashboardBackdrop />
+      <AmbientBackdrop variant="dashboard" />
       <header className="financial-dashboard-hero">
         <div>
           <h1>Financial Intelligence</h1>

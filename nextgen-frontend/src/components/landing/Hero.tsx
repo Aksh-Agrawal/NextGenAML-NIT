@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { motion, Variants } from "framer-motion";
+import { AmbientBackdrop } from "@/components/AmbientBackdrop";
 
 // Animated hero graph canvas
 const NODE_COUNT = 14;
@@ -291,41 +292,7 @@ export function Hero() {
         overflow: "hidden",
       }}
     >
-      {/* Background glows */}
-      <div
-        aria-hidden
-        style={{
-          position: "absolute",
-          inset: 0,
-          pointerEvents: "none",
-          zIndex: 0,
-        }}
-      >
-        <div
-          style={{
-            position: "absolute",
-            right: "10%",
-            top: "20%",
-            width: "600px",
-            height: "500px",
-            background:
-              "radial-gradient(ellipse at center, rgba(0,63,122,0.06) 0%, transparent 65%)",
-            animation: "floatGlow 8s ease-in-out infinite",
-          }}
-        />
-        <div
-          style={{
-            position: "absolute",
-            left: "5%",
-            top: "35%",
-            width: "500px",
-            height: "400px",
-            background:
-              "radial-gradient(ellipse at center, rgba(0,87,156,0.05) 0%, transparent 55%)",
-            animation: "floatGlow 10s ease-in-out infinite reverse",
-          }}
-        />
-      </div>
+      <AmbientBackdrop variant="landing" />
 
       <div
         style={{
@@ -665,15 +632,6 @@ export function Hero() {
           }
           50% {
             opacity: 0.3;
-          }
-        }
-        @keyframes floatGlow {
-          0%,
-          100% {
-            transform: translateY(0);
-          }
-          50% {
-            transform: translateY(-20px);
           }
         }
         @media (max-width: 900px) {

@@ -35,8 +35,6 @@
   --surface-highlight: #fff;
   --panel-shadow: #352b1d18;
   --alert-label: #fff;
-  --terrain-line: #876031;
-  --terrain-node: #79551a;
   color-scheme: light;
   display: flex;
   flex-direction: column;
@@ -82,8 +80,6 @@ html[data-theme="dark"] .workspace-shell {
   --surface-highlight: #ffffff0c;
   --panel-shadow: #08090a57;
   --alert-label: #211416;
-  --terrain-line: #767e88;
-  --terrain-node: var(--accent-ink);
   color-scheme: dark;
 }
 
@@ -492,14 +488,18 @@ html[data-theme="dark"] .workspace-shell .graph-grid-bg {
   padding: 12px clamp(16px, 3vw, 44px) 36px;
 }
 
-.dashboard-backdrop {
-  position: absolute;
+.ambient-backdrop--dashboard {
+  --ambient-line: #a28b6c;
+  --ambient-signal: #7c6244;
   z-index: -1;
-  inset: 0 0 auto;
-  display: block;
-  width: 100%;
-  height: clamp(340px, 39vw, 550px);
-  pointer-events: none;
+  height: clamp(270px, 31vw, 440px);
+  opacity: .75;
+  mask-image: radial-gradient(ellipse 74% 82% at 81% 24%, #000 13%, transparent 86%);
+}
+
+html[data-theme="dark"] .ambient-backdrop--dashboard {
+  --ambient-line: #737d8a;
+  --ambient-signal: #b7c5d2;
 }
 
 .financial-dashboard-hero {
@@ -843,7 +843,7 @@ html[data-theme="dark"] .workspace-shell .graph-grid-bg {
     padding-block: 28px 22px;
   }
 
-  .dashboard-backdrop { opacity: .66; }
+  .ambient-backdrop--dashboard { opacity: .49; }
 
   .financial-dashboard-feed {
     grid-template-columns: minmax(0, 1fr);

@@ -112,7 +112,7 @@ export function FundFlowGraph({ accountId }: FundFlowGraphProps) {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1000);
   const [step, setStep] = useState(0);
-  const [minRisk, setMinRisk] = useState(0);
+  const [minRisk, setMinRisk] = useState(23);
   const router = useRouter();
 
   const {

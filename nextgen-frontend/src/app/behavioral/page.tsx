@@ -277,14 +277,7 @@ export default function BehavioralPage() {
       </div>
 
       {/* CSV Upload Card */}
-      <div
-        className="card p-5"
-        style={{
-          background:
-            "linear-gradient(135deg, rgba(0,229,255,0.07), rgba(168,85,247,0.09))",
-          borderColor: "rgba(0,229,255,0.25)",
-        }}
-      >
+      <div className="card p-5">
         <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
           <div className="space-y-3 min-w-0">
             <div className="flex items-center gap-2">
@@ -292,10 +285,10 @@ export default function BehavioralPage() {
                 style={{
                   padding: 8,
                   borderRadius: 10,
-                  background: "rgba(0,229,255,0.14)",
+                  background: "var(--parchment)",
                 }}
               >
-                <Database size={18} style={{ color: "var(--accent-blue)" }} />
+                <Database size={18} style={{ color: "var(--accent-ink)" }} />
               </div>
               <div>
                 <div className="flex items-center gap-2">
@@ -313,8 +306,8 @@ export default function BehavioralPage() {
                       fontSize: 10,
                       padding: "2px 6px",
                       borderRadius: 4,
-                      background: "rgba(0,229,255,0.15)",
-                      color: "var(--accent-blue)",
+                      background: "var(--bg-surface)",
+                      color: "var(--text-secondary)",
                       fontWeight: 600,
                     }}
                   >
@@ -332,7 +325,7 @@ export default function BehavioralPage() {
               <span
                 className="inline-flex items-center gap-2 px-3 py-1 rounded-full"
                 style={{
-                  background: "rgba(255,255,255,0.04)",
+                  background: "var(--bg-surface)",
                   border: "1px solid var(--border)",
                   color: "var(--text-secondary)",
                 }}
@@ -356,31 +349,17 @@ export default function BehavioralPage() {
               <span
                 className="inline-flex items-center gap-2 px-3 py-1 rounded-full"
                 style={{
-                  background: "rgba(255,255,255,0.04)",
+                  background: "var(--bg-surface)",
                   border: "1px solid var(--border)",
                   color: "var(--text-secondary)",
                 }}
               >
                 {datasetStatus?.accounts.toLocaleString() ?? "—"} accounts profiled
               </span>
-              <span
-                className="inline-flex items-center gap-2 px-3 py-1 rounded-full"
-                style={{
-                  background: "rgba(244,63,94,0.1)",
-                  border: "1px solid rgba(244,63,94,0.25)",
-                  color: "#FB7185",
-                }}
-              >
+              <span className="risk-badge-critical inline-flex items-center gap-2 px-3 py-1 rounded-full border">
                 {stats?.high_risk ?? "—"} High-Risk Tier
               </span>
-              <span
-                className="inline-flex items-center gap-2 px-3 py-1 rounded-full"
-                style={{
-                  background: "rgba(249,115,22,0.1)",
-                  border: "1px solid rgba(249,115,22,0.25)",
-                  color: "#FB923C",
-                }}
-              >
+              <span className="risk-badge-high inline-flex items-center gap-2 px-3 py-1 rounded-full border">
                 {stats?.elevated ?? "—"} Elevated Tier
               </span>
             </div>
@@ -410,25 +389,23 @@ export default function BehavioralPage() {
               ref={fileInputRef}
               type="file"
               accept=".csv,text/csv"
+              aria-label="Transaction CSV file"
               onChange={(e) => {
                 const file = e.target.files?.[0] ?? null;
                 setSelectedFile(file);
                 setUploadError(null);
                 setUploadNotice(null);
               }}
-              className="block w-full text-[12px] text-[var(--text-secondary)] file:mr-4 file:rounded-lg file:border-0 file:bg-[rgba(255,255,255,0.08)] file:px-4 file:py-2 file:text-[12px] file:font-semibold file:text-white hover:file:bg-[rgba(255,255,255,0.12)]"
+              className="block w-full text-[12px] text-[var(--text-secondary)] file:mr-4 file:rounded-lg file:border-0 file:bg-[var(--parchment)] file:px-4 file:py-2 file:text-[12px] file:font-semibold file:text-[var(--accent-ink)] file:cursor-pointer hover:file:bg-[var(--parchment-hover)]"
             />
 
             <div className="flex items-center gap-2">
               <button
-                className="btn-ghost flex items-center gap-2"
+                className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
                 style={{
                   padding: "8px 14px",
                   fontSize: 12,
                   minWidth: 160,
-                  background: "rgba(0,229,255,0.12)",
-                  borderColor: "rgba(0,229,255,0.3)",
-                  color: "var(--accent-blue)",
                 }}
                 onClick={() => { if (selectedFile) uploadMutation.mutate(selectedFile); }}
                 disabled={!selectedFile || uploadMutation.isPending}
